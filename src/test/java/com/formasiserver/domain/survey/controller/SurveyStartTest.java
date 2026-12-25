@@ -65,6 +65,7 @@ class SurveyStartTest {
     private static final String SCREENSHOT = RECEIVED + "/{responseId}/screenshot";
     private static final String REPORT = RECEIVED + "/{responseId}/report";
     private static final String REPORT_UPLOAD = REPORT + "/uploads";
+    private static final String RESPONDENT_REPORT = "/api/v1/surveys/reports/{reportId}/reclaim-detail";
     private static final String ADMIN_REPORTS = "/api/v1/admin/reports";
     private static final String CLOSE = "/api/v1/surveys/{surveyId}/close";
     private static final String TARGET_INCREASES = "/api/v1/surveys/{surveyId}/target-increases";
@@ -272,6 +273,7 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.responseId").value(responseId))
                 .andExpect(jsonPath("$.data.nickname").value("참여자"))
                 .andExpect(jsonPath("$.data.submittedAt").isString())
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.reason").value("OTHER"))
                 .andExpect(jsonPath("$.data.reasonOther").value("직접 입력한 사유"))
                 .andExpect(jsonPath("$.data.details").value("상세 설명"))
@@ -406,6 +408,56 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.processing.returnedToReporter").value(true));
         mvc.perform(get(ADMIN_REPORTS + "/{id}", Long.MAX_VALUE).header(HttpHeaders.AUTHORIZATION, access))
                 .andExpect(status().isNotFound());
+        respondentReportDetail(reportId, respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.explanation").value(Matchers.nullValue()));
+    }
+
+    @Test
+    void reportDetailsExposeReclaimedMinutesAndLimitRespondentFields() throws Exception {
+        UUID admin = member("ACTIVE");
+        UUID reporter = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        createOwnerAccount(reporter);
+        long surveyId = survey(reporter, 2, 5);
+        reserve(surveyId, 10, 0);
+        long responseId = startSlot(surveyId, respondent);
+        submit(surveyId, responseId, respondent).andExpect(status().isOk());
+        MvcResult submitted = submitReport(surveyId, responseId, reporter, REPORT_BODY)
+                .andExpect(status().isCreated()).andReturn();
+        long reportId = JsonPath.<Number>read(submitted.getResponse().getContentAsString(), "$.data.reportId").longValue();
+
+        mvc.perform(get(RESPONDENT_REPORT, reportId)).andExpect(status().isUnauthorized());
+        respondentReportDetail(reportId, respondent).andExpect(status().isNotFound());
+        respondentReportDetail(Long.MAX_VALUE, respondent).andExpect(status().isNotFound());
+
+        decideReport(reportId, admin, """
+                {"decision":"RECLAIM","explanation":"운영진 회수 설명"}
+                """).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.processing.reclaimedMinutes").value(5));
+        respondentReportDetail(reportId, reporter).andExpect(status().isNotFound());
+        MvcResult detail = respondentReportDetail(reportId, respondent).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.data.reportId").value(reportId))
+                .andExpect(jsonPath("$.data.status").value("RECLAIMED"))
+                .andExpect(jsonPath("$.data.reportedAt").isString())
+                .andExpect(jsonPath("$.data.surveyTitle").value("업무 도구 조사"))
+                .andExpect(jsonPath("$.data.submittedAt").isString())
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
+                .andExpect(jsonPath("$.data.reason").value("OTHER"))
+                .andExpect(jsonPath("$.data.explanation").value("운영진 회수 설명"))
+                .andReturn();
+        Map<String, Object> data = JsonPath.read(detail.getResponse().getContentAsString(), "$.data");
+        assertThat(data).containsOnlyKeys("reportId", "status", "reportedAt", "surveyTitle", "submittedAt",
+                "reclaimedMinutes", "reason", "explanation");
+
+        when(screenshotStorage.presignView(any(), eq(Duration.ofMinutes(5))))
+                .thenReturn(new SignedRead("https://example.com/evidence", Instant.now().plusSeconds(300)));
+        reportDetail(surveyId, responseId, reporter).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("RECLAIMED"))
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
+                .andExpect(jsonPath("$.data.explanation").doesNotHaveJsonPath());
+        reportDetail(surveyId, responseId, respondent).andExpect(status().isNotFound());
     }
 
     @Test
@@ -1390,6 +1442,11 @@ class SurveyStartTest {
 
     private ResultActions reportDetail(long surveyId, long responseId, UUID userId) throws Exception {
         return mvc.perform(get(REPORT, surveyId, responseId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(userId).value()));
+    }
+
+    private ResultActions respondentReportDetail(long reportId, UUID userId) throws Exception {
+        return mvc.perform(get(RESPONDENT_REPORT, reportId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(userId).value()));
     }
 

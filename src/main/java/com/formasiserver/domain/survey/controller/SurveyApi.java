@@ -16,6 +16,7 @@ import com.formasiserver.domain.survey.dto.response.MySurveyResponse;
 import com.formasiserver.domain.survey.dto.response.ReceivedSurveyResponsesResponse;
 import com.formasiserver.domain.survey.dto.response.ReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.ReportSubmitResponse;
+import com.formasiserver.domain.survey.dto.response.RespondentReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCreateResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyDetailResponse;
@@ -113,6 +114,15 @@ public interface SurveyApi {
     @ApiResponse(responseCode = "404", description = "본인 설문의 응답이나 신고 내역을 찾을 수 없습니다.")
     ResponseEntity<BaseResponse<ReportDetailResponse>> reportDetail(
             @Parameter(hidden = true) AuthenticatedUser principal, long surveyId, long responseId);
+
+    @Operation(summary = "내 응답의 도움 시간 회수 내역 조회",
+            description = "응답자가 자신의 응답에 대해 회수 처리된 신고 내역을 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "회수 내역 조회 성공", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
+    @ApiResponse(responseCode = "403", description = "온보딩 전이거나 정지 또는 탈퇴한 계정")
+    @ApiResponse(responseCode = "404", description = "본인 응답의 회수 내역을 찾을 수 없습니다.")
+    ResponseEntity<BaseResponse<RespondentReportDetailResponse>> respondentReportDetail(
+            @Parameter(hidden = true) AuthenticatedUser principal, long reportId);
 
     @Operation(summary = "내가 등록한 설문 목록 조회", description = """
             본인이 등록한 설문과 모집 현황을 등록일 최신순으로 반환합니다.

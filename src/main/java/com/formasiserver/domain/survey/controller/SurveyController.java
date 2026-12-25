@@ -14,6 +14,7 @@ import com.formasiserver.domain.survey.dto.response.MySurveyResponse;
 import com.formasiserver.domain.survey.dto.response.ReceivedSurveyResponsesResponse;
 import com.formasiserver.domain.survey.dto.response.ReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.ReportSubmitResponse;
+import com.formasiserver.domain.survey.dto.response.RespondentReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCreateResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyDetailResponse;
@@ -173,6 +174,14 @@ public class SurveyController implements SurveyApi {
             @PathVariable("responseId") long responseId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(BaseResponse.success(surveyService.getReportDetail(principal.userId(), surveyId, responseId)));
+    }
+
+    @Override
+    @GetMapping("/reports/{reportId}/reclaim-detail")
+    public ResponseEntity<BaseResponse<RespondentReportDetailResponse>> respondentReportDetail(
+            @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("reportId") long reportId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(BaseResponse.success(surveyService.getRespondentReportDetail(principal.userId(), reportId)));
     }
 
     @Override

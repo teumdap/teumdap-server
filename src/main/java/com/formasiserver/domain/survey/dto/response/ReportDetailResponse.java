@@ -17,6 +17,8 @@ public record ReportDetailResponse(
         long responseId,
         @Schema(description = "신고 대상 응답자 닉네임") String nickname,
         @Schema(description = "신고 대상 응답의 제출 시각") Instant submittedAt,
+        @Schema(description = "회수로 등록자에게 반환된 도움 시간(분). 반환 완료 상태에서만 제공")
+        @Nullable Integer reclaimedMinutes,
         ReportReason reason,
         @Schema(description = "기타(OTHER) 사유의 직접 입력 내용") @Nullable String reasonOther,
         @Schema(description = "선택 상세 설명") @Nullable String details,

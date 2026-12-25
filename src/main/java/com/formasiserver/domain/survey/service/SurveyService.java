@@ -21,6 +21,7 @@ import com.formasiserver.domain.survey.dto.response.ReceivedSurveyResponsesRespo
 import com.formasiserver.domain.survey.dto.response.ReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.ReportDetailResponse.EvidenceImage;
 import com.formasiserver.domain.survey.dto.response.ReportSubmitResponse;
+import com.formasiserver.domain.survey.dto.response.RespondentReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCreateResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyDetailResponse.Action;
@@ -533,9 +534,23 @@ public class SurveyService {
                 .map(evidence -> screenshotStorage.presignView(evidence.getObjectKey(), SCREENSHOT_READ_TTL))
                 .map(signed -> new EvidenceImage(signed.url(), signed.expiresAt()))
                 .toList();
+        Integer reclaimedMinutes = report.getStatus() == Report.Status.RECLAIMED ? response.getPaidMinutes() : null;
         return new ReportDetailResponse(report.getId(), report.getStatus(), report.getCreatedAt(),
                 surveyId, response.getSurvey().getTitle(), responseId, responseNickname(response.getUser()),
-                response.getSubmittedAt(), report.getReason(), report.getReasonOther(), report.getDetails(), evidenceImages);
+                response.getSubmittedAt(), reclaimedMinutes, report.getReason(), report.getReasonOther(),
+                report.getDetails(), evidenceImages);
+    }
+
+    @Transactional(readOnly = true)
+    public RespondentReportDetailResponse getRespondentReportDetail(UUID userId, long reportId) {
+        requireActiveUser(userId);
+        Report report = reportRepository.findByIdAndStatusAndSurveyResponse_User_UserId(
+                        reportId, Report.Status.RECLAIMED, userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        SurveyResponse response = report.getSurveyResponse();
+        return new RespondentReportDetailResponse(report.getId(), report.getStatus(), report.getCreatedAt(),
+                response.getSurvey().getTitle(), response.getSubmittedAt(), response.getPaidMinutes(),
+                report.getReason(), report.getReclaimExplanation());
     }
 
     private SurveyResponse requireReportableResponse(UUID userId, long surveyId, long responseId) {
