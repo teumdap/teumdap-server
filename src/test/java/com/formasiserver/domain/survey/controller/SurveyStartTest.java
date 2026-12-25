@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -17,11 +18,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.formasiserver.domain.auth.jwt.JwtProvider;
 import com.formasiserver.domain.auth.repository.AuthTokenRedisRepository;
+import com.formasiserver.domain.notification.service.NotificationCleanupScheduler;
+import com.formasiserver.domain.survey.dto.request.SurveySubmitRequest;
 import com.formasiserver.domain.survey.dto.response.SurveyScreenshotUploadResponse;
+import com.formasiserver.domain.survey.entity.PerceivedDuration;
+import com.formasiserver.domain.survey.entity.SurveyResponseStatus;
 import com.formasiserver.domain.survey.entity.SurveyStatus;
 import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage;
 import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage.SignedRead;
 import com.formasiserver.domain.survey.service.SurveyCloseRefundScheduler;
+import com.formasiserver.domain.survey.service.SurveyService;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
 import com.jayway.jsonpath.JsonPath;
@@ -53,6 +59,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = "survey.close-refund.interval=1d")
 @AutoConfigureMockMvc
@@ -70,6 +77,7 @@ class SurveyStartTest {
     private static final String CLOSE = "/api/v1/surveys/{surveyId}/close";
     private static final String TARGET_INCREASES = "/api/v1/surveys/{surveyId}/target-increases";
     private static final String OBJECT_KEY = "screenshot-key";
+    private static final String NOTIFICATIONS = "/api/v1/notifications";
     private static final String REPORT_BODY = """
             {"reason":"OTHER","reasonOther":"직접 입력한 사유","details":"상세 설명","evidenceKeys":["evidence-1","evidence-2"]}
             """;
@@ -82,6 +90,12 @@ class SurveyStartTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private SurveyCloseRefundScheduler closeRefundScheduler;
+    @Autowired
+    private NotificationCleanupScheduler notificationCleanupScheduler;
+    @Autowired
+    private SurveyService surveyService;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
     @MockitoBean
     private AuthTokenRedisRepository tokenRepository;
     @MockitoBean
@@ -859,6 +873,8 @@ class SurveyStartTest {
         }
         verify(screenshotStorage, times(1)).validateUploadedObject(surveyId, slot, OBJECT_KEY);
         assertThat(transferCount(surveyId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
+                Long.class, surveyId)).isEqualTo(1L);
         assertThat(jdbcTemplate.queryForMap("""
                 SELECT status, screenshot_key, perceived_duration, actual_duration_seconds
                 FROM survey_response WHERE id = ?
@@ -876,6 +892,139 @@ class SurveyStartTest {
                 """, slot)).containsExactly(
                 Map.of("owner_type", "SURVEY", "amount", -3, "bonus_amount", -2, "balance_after", 0L),
                 Map.of("owner_type", "USER", "amount", 5, "bonus_amount", 0, "balance_after", 5L));
+    }
+
+    @Test
+    void notificationSwaggerDocumentsTheThreeRoutesAndBearerAuthentication() throws Exception {
+        String list = "$.paths['/api/v1/notifications'].get";
+        String unread = "$.paths['/api/v1/notifications/unread'].get";
+        String read = "$.paths['/api/v1/notifications/{notificationId}/read'].patch";
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath(list + ".summary").value("내 알림 목록 조회"))
+                .andExpect(jsonPath(list + ".security[0].bearerAuth").isArray())
+                .andExpect(jsonPath(list + ".parameters[*].name", Matchers.containsInAnyOrder("cursor", "size")))
+                .andExpect(jsonPath(unread + ".summary").value("읽지 않은 알림 여부 조회"))
+                .andExpect(jsonPath(unread + ".security[0].bearerAuth").isArray())
+                .andExpect(jsonPath(read + ".summary").value("알림 한 건 읽음 처리"))
+                .andExpect(jsonPath(read + ".security[0].bearerAuth").isArray());
+    }
+
+    @Test
+    void listsAndMarksOnlyRecentNotificationsOwnedByTheSignedInUser() throws Exception {
+        UUID owner = member("ACTIVE");
+        UUID first = member("ACTIVE");
+        UUID second = member("ACTIVE");
+        long surveyId = survey(owner, 2, 5);
+        reserve(surveyId, 10, 0);
+        jdbcTemplate.update("UPDATE users SET notification_enabled = false, role = 'ADMIN' WHERE user_id = ?", owner);
+
+        submit(surveyId, startSlot(surveyId, first), first).andExpect(status().isOk());
+        submit(surveyId, startSlot(surveyId, second), second).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM notification WHERE survey_id = ? AND created_at = updated_at
+                """, Long.class, surveyId)).isEqualTo(2L);
+        jdbcTemplate.update("UPDATE notification SET created_at = now() WHERE survey_id = ?", surveyId);
+        List<Long> ids = jdbcTemplate.queryForList("SELECT id FROM notification WHERE survey_id = ? ORDER BY id DESC",
+                Long.class, surveyId);
+        assertThat(ids).hasSize(2);
+        long newest = ids.get(0);
+        long older = ids.get(1);
+
+        String ownerAuth = "Bearer " + jwtProvider.issueAccessToken(owner).value();
+        String firstAuth = "Bearer " + jwtProvider.issueAccessToken(first).value();
+        String unread = NOTIFICATIONS + "/unread";
+        String read = NOTIFICATIONS + "/{notificationId}/read";
+        mvc.perform(get(NOTIFICATIONS)).andExpect(status().isUnauthorized());
+        mvc.perform(get(unread)).andExpect(status().isUnauthorized());
+        mvc.perform(patch(read, newest)).andExpect(status().isUnauthorized());
+
+        mvc.perform(get(NOTIFICATIONS).header(HttpHeaders.AUTHORIZATION, ownerAuth).param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.data.content[0].notificationId").value(newest))
+                .andExpect(jsonPath("$.data.content[0].surveyId").value(surveyId))
+                .andExpect(jsonPath("$.data.content[0].surveyTitle").value("업무 도구 조사"))
+                .andExpect(jsonPath("$.data.content[0].type").value("NEW_SURVEY_RESPONSE"))
+                .andExpect(jsonPath("$.data.content[0].readAt").value(Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.pageInfo.nextCursor").value(Long.toString(newest)));
+        mvc.perform(get(NOTIFICATIONS).header(HttpHeaders.AUTHORIZATION, ownerAuth)
+                        .param("cursor", Long.toString(newest)).param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].notificationId").value(older))
+                .andExpect(jsonPath("$.data.pageInfo.hasNext").value(false));
+        mvc.perform(get(NOTIFICATIONS).header(HttpHeaders.AUTHORIZATION, ownerAuth).param("size", "51"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(NOTIFICATIONS).header(HttpHeaders.AUTHORIZATION, firstAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content").isEmpty());
+        mvc.perform(get(unread).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hasUnread").value(true));
+        mvc.perform(patch(read, newest).header(HttpHeaders.AUTHORIZATION, firstAuth))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(patch(read, newest).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isOk());
+        OffsetDateTime readAt = jdbcTemplate.queryForObject("SELECT read_at FROM notification WHERE id = ?",
+                OffsetDateTime.class, newest);
+        assertThat(readAt).isNotNull();
+        mvc.perform(patch(read, newest).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("SELECT read_at FROM notification WHERE id = ?",
+                OffsetDateTime.class, newest)).isEqualTo(readAt);
+        assertThat(jdbcTemplate.queryForObject("SELECT updated_at FROM notification WHERE id = ?",
+                OffsetDateTime.class, newest)).isEqualTo(readAt);
+
+        jdbcTemplate.update("UPDATE notification SET created_at = now() - interval '31 days' WHERE id = ?", older);
+        mvc.perform(get(unread).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hasUnread").value(false));
+        mvc.perform(get(NOTIFICATIONS).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(1));
+        mvc.perform(patch(read, older).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isNotFound());
+        notificationCleanupScheduler.deleteExpiredNotifications();
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM notification WHERE survey_id = ?", Long.class, surveyId))
+                .containsExactly(newest);
+    }
+
+    @Test
+    void confirmsASeedSurveyResponseWithoutCreatingAnOwnerNotification() throws Exception {
+        UUID admin = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        long surveyId = jdbcTemplate.queryForObject("""
+                INSERT INTO survey (user_id, registered_by, survey_type, title, external_url, status, target_count,
+                    duration_minutes, pay_minutes, target_description, created_at, updated_at)
+                SELECT user_id, ?, 'CIRCULATION_SEED', '시드 설문', 'https://example.com/form', 'OPEN',
+                    1, 5, 5, '참여자', now(), now()
+                FROM users WHERE is_bonus_issuer RETURNING id
+                """, Long.class, admin);
+        surveys.add(surveyId);
+        reserve(surveyId, 5, 0);
+
+        submit(surveyId, startSlot(surveyId, respondent), respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
+                Long.class, surveyId)).isZero();
+    }
+
+    @Test
+    void rollsBackTheNotificationWithAnAcceptedSubmission() throws Exception {
+        UUID owner = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        long surveyId = survey(owner, 1, 5);
+        reserve(surveyId, 5, 0);
+        long slot = startSlot(surveyId, respondent);
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            var result = surveyService.submit(respondent, surveyId, slot,
+                    new SurveySubmitRequest(OBJECT_KEY, PerceivedDuration.ABOUT_THE_SAME));
+            assertThat(result.status()).isEqualTo(SurveyResponseStatus.CONFIRMED);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
+                    Long.class, surveyId)).isEqualTo(1L);
+            transaction.setRollbackOnly();
+        });
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
+                Long.class, surveyId)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM survey_response WHERE id = ?",
+                String.class, slot)).isEqualTo("IN_PROGRESS");
     }
 
     @Test
@@ -901,6 +1050,8 @@ class SurveyStartTest {
         submit(surveyId, slot, participant).andExpect(status().isInternalServerError());
 
         assertThat(transferCount(surveyId)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
+                Long.class, surveyId)).isZero();
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT status FROM survey_response WHERE id = ? AND submitted_at IS NULL AND screenshot_key IS NULL
                 """, String.class, slot)).isEqualTo("IN_PROGRESS");
@@ -1120,6 +1271,8 @@ class SurveyStartTest {
         close(surveyId, owner).andExpect(status().isOk());
         submit(surveyId, rejectedSlot, rejected).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("REJECTED"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
+                Long.class, surveyId)).isEqualTo(1L);
         increaseTarget(surveyId, owner, 1, SurveyStatus.OPEN, 4, 10).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SURVEY_RECRUITMENT_CHANGED"));
         quoteTarget(surveyId, owner, 1).andExpect(status().isOk())

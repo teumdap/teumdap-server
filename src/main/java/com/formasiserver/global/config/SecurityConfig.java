@@ -134,6 +134,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/users/me/onboarding").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/profile").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/users/me/notification-settings").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/notifications", "/api/v1/notifications/unread")
+                                .authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/notifications/{notificationId}/read").authenticated()
                         .requestMatchers("/api/v1/surveys/**").authenticated()
                         .anyRequest().denyAll())
                 .build();

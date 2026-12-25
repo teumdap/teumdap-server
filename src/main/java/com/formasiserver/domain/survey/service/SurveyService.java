@@ -4,6 +4,7 @@ import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyResponsesResponse;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
 import com.formasiserver.domain.helptime.service.HelpTimeService.TargetIncreaseFunding;
+import com.formasiserver.domain.notification.service.NotificationService;
 import com.formasiserver.domain.survey.dto.request.MySurveyResponseFilter;
 import com.formasiserver.domain.survey.dto.request.ReportSubmitRequest;
 import com.formasiserver.domain.survey.dto.request.SurveyCreateRequest;
@@ -118,6 +119,7 @@ public class SurveyService {
     private final HelpTimeService helpTimeService;
     private final SurveyScreenshotStorage screenshotStorage;
     private final ReportRepository reportRepository;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorSliceResponse<SurveyExploreItemResponse> explore(UUID userId, @Nullable String cursor, int size,
@@ -770,6 +772,7 @@ public class SurveyService {
         if (seats.status() == SurveyStatus.OPEN && seats.confirmed() + 1 == survey.getTargetCount()) {
             survey.reachGoal(now);
         }
+        notificationService.recordNewSurveyResponse(survey, response.getId(), now);
         return submissionResult(response, balance);
     }
 
