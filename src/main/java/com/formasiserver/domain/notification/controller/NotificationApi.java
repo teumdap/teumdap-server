@@ -5,6 +5,7 @@ import static com.formasiserver.global.config.SwaggerConfig.BEARER_AUTH;
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
 import com.formasiserver.domain.notification.dto.NotificationResponse;
 import com.formasiserver.domain.notification.dto.UnreadNotificationResponse;
+import com.formasiserver.domain.notification.dto.WebPushRegistrationRequest;
 import com.formasiserver.global.response.BaseResponse;
 import com.formasiserver.global.response.CursorSliceResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -38,4 +39,10 @@ public interface NotificationApi {
     @ApiResponse(responseCode = "200", description = "읽음 처리 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", description = "최근 30일 이내의 내 알림에서 찾을 수 없습니다.")
     BaseResponse<Void> markRead(@Parameter(hidden = true) AuthenticatedUser principal, long notificationId);
+
+    @Operation(summary = "웹 푸시 브라우저 등록", description = "현재 로그인 계정에 FID를 연결합니다. 같은 FID를 다시 등록하면 현재 계정에 연결됩니다.")
+    @ApiResponse(responseCode = "200", description = "등록 성공", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "FID가 없거나 형식이 올바르지 않습니다.")
+    BaseResponse<Void> registerWebPush(@Parameter(hidden = true) AuthenticatedUser principal,
+            WebPushRegistrationRequest request);
 }

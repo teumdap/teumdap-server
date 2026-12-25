@@ -5,6 +5,7 @@ import com.formasiserver.domain.auth.jwt.JwtProvider.IssuedToken;
 import com.formasiserver.domain.auth.jwt.JwtProvider.VerifiedToken;
 import com.formasiserver.domain.auth.oauth.KakaoOAuth2User;
 import com.formasiserver.domain.auth.repository.AuthTokenRedisRepository;
+import com.formasiserver.domain.notification.service.WebPushRegistrationService;
 import com.formasiserver.domain.user.entity.User;
 import com.formasiserver.domain.user.entity.UserStatus;
 import com.formasiserver.domain.user.repository.UserRepository;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -25,6 +27,7 @@ public class AuthService {
     private final AuthTokenRedisRepository tokenRepository;
     private final UserRepository userRepository;
     private final BirthDateValidator birthDateValidator;
+    private final WebPushRegistrationService pushRegistrationService;
 
     public IssuedToken loginWithKakao(KakaoOAuth2User kakaoUser) {
         String kakaoId = kakaoUser.getName();
@@ -65,9 +68,13 @@ public class AuthService {
         return new RefreshedTokens(access, replacement);
     }
 
-    public void logout(@Nullable String refreshToken, @Nullable String accessToken) {
+    @Transactional
+    public void logout(@Nullable String refreshToken, @Nullable String accessToken, @Nullable String fid) {
         VerifiedToken refresh = jwtProvider.verifyRefreshToken(refreshToken);
         VerifiedToken access = verifyOptionalAccess(accessToken);
+        if (fid != null) {
+            pushRegistrationService.unregister(refresh.userId(), fid);
+        }
         boolean revoked = access != null && refresh.userId().equals(access.userId())
                 ? tokenRepository.revokeRefreshAndBlockAccess(refresh.userId(), refreshToken, access)
                 : tokenRepository.revokeRefresh(refresh.userId(), refreshToken);

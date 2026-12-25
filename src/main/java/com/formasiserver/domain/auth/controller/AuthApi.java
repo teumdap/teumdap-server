@@ -3,6 +3,7 @@ package com.formasiserver.domain.auth.controller;
 import static com.formasiserver.global.config.SwaggerConfig.REFRESH_COOKIE_AUTH;
 
 import com.formasiserver.domain.auth.dto.response.AccessTokenResponse;
+import com.formasiserver.domain.notification.dto.WebPushRegistrationRequest;
 import com.formasiserver.global.response.BaseResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -45,6 +46,7 @@ public interface AuthApi {
     @Operation(summary = "로그아웃", description = """
             허용된 Origin에서 브라우저의 `refresh_token` 쿠키를 보내면 서버가 토큰을 폐기하고 쿠키를 삭제합니다.
             같은 회원의 유효한 Access 토큰을 `Authorization: Bearer <token>`으로 함께 보내면 그 토큰도 만료될 때까지 사용할 수 없습니다.
+            웹 푸시가 등록된 브라우저에서는 JSON 본문에 현재 브라우저의 `fid`를 보내면 해당 브라우저 등록도 해제합니다.
             """,
             security = @SecurityRequirement(name = REFRESH_COOKIE_AUTH))
     @ApiResponse(responseCode = "200", description = "로그아웃 성공",
@@ -54,6 +56,7 @@ public interface AuthApi {
             content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {"success":true,"data":null,"error":null}
                     """)))
+    @ApiResponse(responseCode = "400", description = "요청 본문의 FID가 없거나 형식이 올바르지 않습니다.")
     @ApiResponse(responseCode = "401",
             description = "Refresh 쿠키가 없거나 현재 토큰이 유효하지 않습니다.",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = BaseResponse.class)))
@@ -62,5 +65,6 @@ public interface AuthApi {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = BaseResponse.class)))
     ResponseEntity<BaseResponse<Void>> logout(
             @Parameter(hidden = true) HttpHeaders headers,
-            @Parameter(hidden = true) @Nullable String refreshToken);
+            @Parameter(hidden = true) @Nullable String refreshToken,
+            @Nullable WebPushRegistrationRequest request);
 }
