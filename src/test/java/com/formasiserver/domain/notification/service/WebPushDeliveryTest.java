@@ -106,7 +106,10 @@ class WebPushDeliveryTest {
         registrations.register(owner, FIRST_BROWSER);
         record(owner, 1);
         userService.updateNotificationSettings(owner, false);
+        assertThat(statuses(owner)).containsExactly("PENDING");
         record(owner, 2);
+        worker.sendPending();
+        assertThat(statuses(owner)).containsExactly("SKIPPED");
         registrations.unregister(owner, FIRST_BROWSER);
         record(owner, 3);
         userService.updateNotificationSettings(owner, true);
@@ -119,6 +122,35 @@ class WebPushDeliveryTest {
         assertThat(statuses(owner)).containsExactly("SKIPPED");
         assertThat(notifications.findPage(owner, null, 10).content()).hasSize(3);
         assertThat(suppressionReasons(owner)).containsExactly(null, "NOTIFICATIONS_DISABLED", "NOTIFICATIONS_DISABLED");
+    }
+
+    @Test
+    void skipsAJobEnqueuedConcurrentlyWithTurningNotificationsOffAndOn() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+
+        try (var tasks = Executors.newSingleThreadExecutor()) {
+            CountDownLatch jobEnqueued = new CountDownLatch(1);
+            CountDownLatch commitJob = new CountDownLatch(1);
+            var recorded = tasks.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                record(owner, 1);
+                jobEnqueued.countDown();
+                await(commitJob);
+            }));
+            try {
+                await(jobEnqueued);
+                userService.updateNotificationSettings(owner, false);
+                userService.updateNotificationSettings(owner, true);
+            } finally {
+                commitJob.countDown();
+            }
+            recorded.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(statuses(owner)).containsExactly("PENDING");
+        worker.sendPending();
+        assertThat(statuses(owner)).containsExactly("SKIPPED");
+        verifyNoInteractions(messaging);
     }
 
     @Test
@@ -267,6 +299,9 @@ class WebPushDeliveryTest {
         userService.updateNotificationSettings(owner, true);
         registrations.unregister(other, SECOND_BROWSER);
         registrations.register(other, SECOND_BROWSER);
+        worker.sendPending();
+        assertThat(statuses(owner)).containsExactly("PENDING");
+        assertThat(statuses(other)).containsExactly("PENDING");
         makeDue("PENDING");
         worker.sendPending();
 

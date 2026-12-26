@@ -4,7 +4,6 @@ import com.formasiserver.domain.notification.entity.WebPushDelivery;
 import com.formasiserver.domain.notification.entity.WebPushDeliveryStatus;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -50,12 +49,4 @@ public interface WebPushDeliveryRepository extends Repository<WebPushDelivery, L
             WHERE d.id = :id AND d.status = 'ATTEMPTED' AND d.attemptCount = :attemptCount
             """)
     int finishAttempt(long id, int attemptCount, WebPushDeliveryStatus status, Instant availableAt, Instant now);
-
-    @Modifying
-    @Query(value = """
-            UPDATE web_push_delivery d SET status = 'SKIPPED', available_at = NULL, updated_at = :now
-            FROM notification n
-            WHERE d.notification_id = n.id AND n.recipient_id = :recipientId AND d.status = 'PENDING'
-            """, nativeQuery = true)
-    void skipPending(UUID recipientId, Instant now);
 }

@@ -1,7 +1,6 @@
 package com.formasiserver.domain.user.service;
 
 import com.formasiserver.domain.helptime.service.HelpTimeService;
-import com.formasiserver.domain.notification.service.WebPushDeliveryService;
 import com.formasiserver.domain.user.dto.request.ProfileUpdateRequest;
 import com.formasiserver.domain.user.dto.response.CurrentUserResponse;
 import com.formasiserver.domain.user.dto.response.NicknameAvailabilityResponse;
@@ -51,7 +50,6 @@ public class UserService {
     private final UserProfilePetRepository userProfilePetRepository;
     private final ProfileChangeLogRepository profileChangeLogRepository;
     private final HelpTimeService helpTimeService;
-    private final WebPushDeliveryService webPushDeliveryService;
 
     public NicknameAvailabilityResponse checkNicknameAvailability(String nickname) {
         if (!NicknameUtils.isValid(nickname)) {
@@ -71,9 +69,6 @@ public class UserService {
     public NotificationSettingsResponse updateNotificationSettings(UUID userId, boolean notificationEnabled) {
         User user = requireActiveUserForUpdate(userId);
         user.changeNotificationEnabled(notificationEnabled);
-        if (!notificationEnabled) {
-            webPushDeliveryService.skipPending(userId);
-        }
         return new NotificationSettingsResponse(user.isNotificationEnabled());
     }
 

@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
@@ -62,10 +61,5 @@ public class WebPushDeliveryService {
             registrations.disable(delivery.getFid(), delivery.getNotification().getRecipientId(),
                     delivery.getRegistrationUpdatedAt(), now);
         }
-    }
-
-    @Transactional
-    public void skipPending(UUID recipientId) {
-        repository.skipPending(recipientId, Instant.now());
     }
 }
