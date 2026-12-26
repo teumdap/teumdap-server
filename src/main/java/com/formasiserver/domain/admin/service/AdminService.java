@@ -177,6 +177,7 @@ public class AdminService {
         boolean debitReporter = request.fundingSource() == AdminReportCancelRequest.FundingSource.REPORTER_ACCOUNT;
         int reporterDebitedMinutes = helpTimeService.restoreReclaimedSurveyResponse(report.getSurveyResponse(), debitReporter);
         report.cancel(adminId, Instant.now().truncatedTo(ChronoUnit.MICROS), reporterDebitedMinutes);
+        notificationService.recordReportCancellation(report);
         return new AdminReportDecisionResponse(reportId, report.getStatus(), toProcessing(report));
     }
 

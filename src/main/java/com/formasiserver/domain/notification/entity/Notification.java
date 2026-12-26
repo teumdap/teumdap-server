@@ -53,6 +53,7 @@ public class Notification extends BaseTimeEntity {
         SURVEY_GOAL_REACHED,
         REPORT_ACCEPTED,
         REPORT_REJECTED,
+        REPORT_CANCELED,
         RESPONSE_RECLAIMED,
         SIGNUP_BONUS_EXPIRING
     }

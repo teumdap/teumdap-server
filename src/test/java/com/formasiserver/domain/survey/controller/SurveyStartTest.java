@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.formasiserver.domain.admin.dto.request.AdminReportCancelRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
 import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.auth.jwt.JwtProvider;
@@ -576,6 +577,9 @@ class SurveyStartTest {
         assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
                 respondent)).isEqualTo(5);
         respondentReportDetail(reportId, respondent).andExpect(status().isNotFound());
+        notifications(reporter).andExpect(jsonPath("$.data.content[*].type",
+                Matchers.contains("REPORT_ACCEPTED", "NEW_SURVEY_RESPONSE")));
+        notifications(respondent).andExpect(jsonPath("$.data.content[*].type", Matchers.contains("RESPONSE_RECLAIMED")));
         mvc.perform(get(ADMIN_REPORTS).param("status", "COMPLETED").param("all", "true")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(cancelingAdmin).value()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[*].status", Matchers.hasItem("CANCELED")));
@@ -614,8 +618,42 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.status").value("CANCELED"))
                 .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
                 .andExpect(jsonPath("$.data.reporterDebitedMinutes").value(5));
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?", Long.class,
-                surveyId)).isEqualTo(3);
+        notifications(reporter)
+                .andExpect(jsonPath("$.data.content[*].type",
+                        Matchers.contains("REPORT_CANCELED", "REPORT_ACCEPTED", "NEW_SURVEY_RESPONSE")))
+                .andExpect(jsonPath("$.data.content[0].surveyId").value(surveyId))
+                .andExpect(jsonPath("$.data.content[0].responseId").value(responseId));
+        notifications(respondent).andExpect(jsonPath("$.data.content[*].type", Matchers.contains("RESPONSE_RECLAIMED")));
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT event_key FROM notification WHERE recipient_id = ? AND type = 'REPORT_CANCELED'
+                """, String.class, reporter)).isEqualTo(Long.toString(reportId));
+    }
+
+    @Test
+    void rollsBackTheCancellationNotificationWithTheDebit() throws Exception {
+        UUID admin = member("ACTIVE");
+        UUID reporter = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        createOwnerAccount(reporter);
+        long reportId = fileReport(reporter, respondent);
+        decideReport(reportId, admin, "{\"decision\":\"RECLAIM\"}").andExpect(status().isOk());
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            adminService.cancelReport(reportId, admin,
+                    new AdminReportCancelRequest(AdminReportCancelRequest.FundingSource.REPORTER_ACCOUNT));
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM notification WHERE recipient_id = ? AND type = 'REPORT_CANCELED'
+                    """, Long.class, reporter)).isEqualTo(1);
+            transaction.setRollbackOnly();
+        });
+
+        notifications(reporter).andExpect(jsonPath("$.data.content[*].type",
+                Matchers.contains("REPORT_ACCEPTED", "NEW_SURVEY_RESPONSE")));
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM report WHERE id = ?", String.class, reportId))
+                .isEqualTo("RECLAIMED");
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
+                reporter)).isEqualTo(5L);
     }
 
     @Test

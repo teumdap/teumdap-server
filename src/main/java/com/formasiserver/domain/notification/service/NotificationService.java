@@ -61,6 +61,18 @@ public class NotificationService {
     }
 
     @Transactional
+    public void recordReportCancellation(Report report) {
+        Integer reporterDebitedMinutes = report.getReporterDebitedMinutes();
+        if (reporterDebitedMinutes == null || reporterDebitedMinutes <= 0) {
+            return;
+        }
+
+        SurveyResponse response = report.getSurveyResponse();
+        recordForSurveyOwner(response.getSurvey(), Type.REPORT_CANCELED, report.getId(), response.getId(),
+                report.getCanceledAt());
+    }
+
+    @Transactional
     public void recordSignupBonusExpiryReminder(UUID recipientId, long bonusId, int daysUntilExpiry, Instant now) {
         String eventKey = bonusId + ":" + daysUntilExpiry;
         record(recipientId, Type.SIGNUP_BONUS_EXPIRING, eventKey, null, null, null, null, daysUntilExpiry, now);
