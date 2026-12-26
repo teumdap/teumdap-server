@@ -76,6 +76,13 @@ class SurveyStartTest {
     private static final String REPORT_UPLOAD = REPORT + "/uploads";
     private static final String RESPONDENT_REPORT = "/api/v1/surveys/reports/{reportId}/reclaim-detail";
     private static final String ADMIN_REPORTS = "/api/v1/admin/reports";
+    private static final String CANCEL_REPORT = ADMIN_REPORTS + "/{id}/cancel";
+    private static final String CANCEL_FROM_OPERATOR = """
+            {"fundingSource":"OPERATOR_ACCOUNT"}
+            """;
+    private static final String CANCEL_FROM_REPORTER = """
+            {"fundingSource":"REPORTER_ACCOUNT"}
+            """;
     private static final String CLOSE = "/api/v1/surveys/{surveyId}/close";
     private static final String TARGET_INCREASES = "/api/v1/surveys/{surveyId}/target-increases";
     private static final String OBJECT_KEY = "screenshot-key";
@@ -537,6 +544,105 @@ class SurveyStartTest {
     }
 
     @Test
+    void adminCancelsFromOperatorAccountAndKeepsTheReportedReturn() throws Exception {
+        UUID originalAdmin = member("ACTIVE");
+        UUID cancelingAdmin = member("ACTIVE");
+        UUID reporter = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id IN (?, ?)", originalAdmin, cancelingAdmin);
+        createOwnerAccount(reporter);
+        long reportId = fileReport(reporter, respondent);
+        mvc.perform(post(CANCEL_REPORT, reportId)).andExpect(status().isUnauthorized());
+        cancelReport(reportId, reporter, CANCEL_FROM_OPERATOR).andExpect(status().isForbidden());
+        cancelReport(reportId, cancelingAdmin, "{}").andExpect(status().isBadRequest());
+        cancelReport(Long.MAX_VALUE, cancelingAdmin, CANCEL_FROM_OPERATOR).andExpect(status().isNotFound());
+        cancelReport(reportId, cancelingAdmin, CANCEL_FROM_OPERATOR).andExpect(status().isConflict());
+        decideReport(reportId, originalAdmin, "{\"decision\":\"RECLAIM\"}").andExpect(status().isOk());
+        long issuerBalance = jdbcTemplate.queryForObject(
+                "SELECT balance FROM time_account WHERE owner_type = 'BONUS_ISSUER'", Long.class);
+
+        cancelReport(reportId, cancelingAdmin, CANCEL_FROM_OPERATOR).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.data.status").value("CANCELED"))
+                .andExpect(jsonPath("$.data.processing.processedBy").value(originalAdmin.toString()))
+                .andExpect(jsonPath("$.data.processing.canceledBy").value(cancelingAdmin.toString()))
+                .andExpect(jsonPath("$.data.processing.canceledAt").isString())
+                .andExpect(jsonPath("$.data.processing.reclaimedMinutes").value(5))
+                .andExpect(jsonPath("$.data.processing.reporterDebitedMinutes").value(0));
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE owner_type = 'BONUS_ISSUER'",
+                Long.class)).isEqualTo(issuerBalance - 5);
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
+                reporter)).isEqualTo(5);
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
+                respondent)).isEqualTo(5);
+        respondentReportDetail(reportId, respondent).andExpect(status().isNotFound());
+        mvc.perform(get(ADMIN_REPORTS).param("status", "COMPLETED").param("all", "true")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(cancelingAdmin).value()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[*].status", Matchers.hasItem("CANCELED")));
+    }
+
+    @Test
+    void concurrentReportCancellationsDebitTheReporterOnlyOnce() throws Exception {
+        UUID admin = member("ACTIVE");
+        UUID reporter = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        createOwnerAccount(reporter);
+        long reportId = fileReport(reporter, respondent);
+        decideReport(reportId, admin, "{\"decision\":\"RECLAIM\"}").andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE time_account SET balance = 1, bonus_balance = 8 WHERE user_id = ?", reporter);
+
+        List<MvcResult> results = runTogether(() -> cancelReport(reportId, admin, CANCEL_FROM_REPORTER).andReturn(),
+                () -> cancelReport(reportId, admin, CANCEL_FROM_REPORTER).andReturn());
+        assertThat(results).extracting(result -> result.getResponse().getStatus()).containsExactlyInAnyOrder(200, 409);
+        assertThat(jdbcTemplate.queryForMap("SELECT balance, bonus_balance FROM time_account WHERE user_id = ?", reporter))
+                .containsEntry("balance", -4L).containsEntry("bonus_balance", 8);
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
+                respondent)).isEqualTo(5);
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT t.amount FROM time_transaction t JOIN time_transfer f ON f.id = t.time_transfer_id
+                JOIN report r ON r.survey_response_id = f.response_id
+                WHERE r.id = ? AND f.type = 'SURVEY_REPORT_CANCELED' ORDER BY t.amount
+                """, Integer.class, reportId)).containsExactly(-5, 5);
+        long responseId = jdbcTemplate.queryForObject("SELECT survey_response_id FROM report WHERE id = ?", Long.class,
+                reportId);
+        long surveyId = jdbcTemplate.queryForObject("SELECT survey_id FROM survey_response WHERE id = ?", Long.class,
+                responseId);
+        when(screenshotStorage.presignView(any(), any()))
+                .thenReturn(new SignedRead("https://example.com/evidence", Instant.now().plusSeconds(300)));
+        reportDetail(surveyId, responseId, reporter).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELED"))
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
+                .andExpect(jsonPath("$.data.reporterDebitedMinutes").value(5));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?", Long.class,
+                surveyId)).isEqualTo(3);
+    }
+
+    @Test
+    void failedReportCancellationRollsBackTheDebitAndStateChange() throws Exception {
+        UUID admin = member("ACTIVE");
+        UUID reporter = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        createOwnerAccount(reporter);
+        long reportId = fileReport(reporter, respondent);
+        decideReport(reportId, admin, "{\"decision\":\"RECLAIM\"}").andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE time_account SET balance = ? WHERE user_id = ?", Integer.MAX_VALUE, respondent);
+
+        cancelReport(reportId, admin, CANCEL_FROM_REPORTER).andExpect(status().isInternalServerError());
+
+        assertThat(jdbcTemplate.queryForMap("SELECT status, canceled_at, reporter_debited_minutes FROM report WHERE id = ?",
+                reportId)).containsEntry("status", "RECLAIMED").containsEntry("canceled_at", null)
+                .containsEntry("reporter_debited_minutes", null);
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
+                reporter)).isEqualTo(5L);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM time_transfer f JOIN report r ON r.survey_response_id = f.response_id
+                WHERE r.id = ? AND f.type = 'SURVEY_REPORT_CANCELED'
+                """, Long.class, reportId)).isZero();
+    }
+
+    @Test
     void adminRejectsWithoutMovingTimeAndCannotDecideAgain() throws Exception {
         UUID admin = member("ACTIVE");
         UUID reporter = member("ACTIVE");
@@ -556,6 +662,7 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.processing.returnedToReporter").value(false));
         decideReport(reportId, admin, body).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("REPORT_ALREADY_PROCESSED"));
+        cancelReport(reportId, admin, CANCEL_FROM_OPERATOR).andExpect(status().isConflict());
         long responseId = jdbcTemplate.queryForObject("SELECT survey_response_id FROM report WHERE id = ?",
                 Long.class, reportId);
         notifications(reporter).andExpect(status().isOk())
@@ -1037,7 +1144,7 @@ class SurveyStartTest {
     }
 
     @Test
-    void recordsOnlyARespondentReclaimNotificationForASeedSurvey() throws Exception {
+    void seedReclaimNotifiesOnlyTheRespondentAndCanBeCanceledWithOperatorFunds() throws Exception {
         UUID admin = member("ACTIVE");
         UUID respondent = member("ACTIVE");
         jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
@@ -1083,6 +1190,13 @@ class SurveyStartTest {
         respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
                 .andExpect(jsonPath("$.data.explanation").value("운영진 회수 설명"));
+
+        cancelReport(reportId, admin, CANCEL_FROM_REPORTER).andExpect(status().isBadRequest());
+        cancelReport(reportId, admin, CANCEL_FROM_OPERATOR).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELED"))
+                .andExpect(jsonPath("$.data.processing.reporterDebitedMinutes").value(0));
+        assertThat(jdbcTemplate.queryForList("SELECT recipient_id FROM notification WHERE survey_id = ?",
+                UUID.class, surveyId)).containsExactly(respondent);
     }
 
     @Test
@@ -1712,6 +1826,12 @@ class SurveyStartTest {
 
     private ResultActions decideReport(long reportId, UUID userId, String body) throws Exception {
         return mvc.perform(post(ADMIN_REPORTS + "/{id}/decision", reportId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(userId).value())
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions cancelReport(long reportId, UUID userId, String body) throws Exception {
+        return mvc.perform(post(CANCEL_REPORT, reportId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(userId).value())
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }

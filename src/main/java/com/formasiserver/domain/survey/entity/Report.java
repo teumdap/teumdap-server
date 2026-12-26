@@ -62,6 +62,14 @@ public class Report extends BaseTimeEntity {
     @Column(name = "canceled_at")
     private Instant canceledAt;
 
+    @Nullable
+    @Column(name = "canceled_by")
+    private UUID canceledBy;
+
+    @Nullable
+    @Column(name = "reporter_debited_minutes")
+    private Integer reporterDebitedMinutes;
+
     @Column(name = "reclaim_explanation", length = 250)
     private String reclaimExplanation;
 
@@ -92,6 +100,18 @@ public class Report extends BaseTimeEntity {
         this.status = Status.REJECTED;
         this.processedBy = adminId;
         this.processedAt = now;
+    }
+
+    public void cancel(UUID adminId, Instant now, int reporterDebitedMinutes) {
+        this.status = Status.CANCELED;
+        this.canceledBy = adminId;
+        this.canceledAt = now;
+        this.reporterDebitedMinutes = reporterDebitedMinutes;
+    }
+
+    @Nullable
+    public Integer getReclaimedMinutes() {
+        return (status == Status.RECLAIMED || status == Status.CANCELED) ? surveyResponse.getPaidMinutes() : null;
     }
 
     @Schema(name = "ReportStatus", enumAsRef = true, description = """

@@ -1,5 +1,6 @@
 package com.formasiserver.domain.admin.controller;
 
+import com.formasiserver.domain.admin.dto.request.AdminReportCancelRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportFilter;
 import com.formasiserver.domain.admin.dto.request.AdminSeedResponseReclaimRequest;
@@ -145,5 +146,14 @@ public class AdminController implements AdminApi {
             @Valid @RequestBody AdminReportDecisionRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(BaseResponse.success(adminService.decideReport(reportId, principal.userId(), request)));
+    }
+
+    @Override
+    @PostMapping("/reports/{reportId}/cancel")
+    public ResponseEntity<BaseResponse<AdminReportDecisionResponse>> cancelReport(
+            @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("reportId") long reportId,
+            @Valid @RequestBody AdminReportCancelRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(BaseResponse.success(adminService.cancelReport(reportId, principal.userId(), request)));
     }
 }

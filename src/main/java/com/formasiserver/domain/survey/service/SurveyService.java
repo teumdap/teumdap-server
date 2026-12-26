@@ -536,10 +536,10 @@ public class SurveyService {
                 .map(evidence -> screenshotStorage.presignView(evidence.getObjectKey(), SCREENSHOT_READ_TTL))
                 .map(signed -> new EvidenceImage(signed.url(), signed.expiresAt()))
                 .toList();
-        Integer reclaimedMinutes = report.getStatus() == Report.Status.RECLAIMED ? response.getPaidMinutes() : null;
         return new ReportDetailResponse(report.getId(), report.getStatus(), report.getCreatedAt(),
                 surveyId, response.getSurvey().getTitle(), responseId, responseNickname(response.getUser()),
-                response.getSubmittedAt(), reclaimedMinutes, report.getReason(), report.getReasonOther(),
+                response.getSubmittedAt(), report.getReclaimedMinutes(), report.getReporterDebitedMinutes(),
+                report.getReason(), report.getReasonOther(),
                 report.getDetails(), evidenceImages);
     }
 

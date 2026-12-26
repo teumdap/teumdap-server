@@ -73,6 +73,14 @@ public class TimeTransfer extends BaseTimeEntity {
         return transfer;
     }
 
+    public static TimeTransfer forReportCancellation(long surveyId, long responseId) {
+        TimeTransfer transfer = new TimeTransfer();
+        transfer.type = "SURVEY_REPORT_CANCELED";
+        transfer.surveyId = surveyId;
+        transfer.responseId = responseId;
+        return transfer;
+    }
+
     public static TimeTransfer forSurveyCloseRefund(long surveyId, @Nullable Long responseId) {
         TimeTransfer transfer = new TimeTransfer();
         transfer.type = responseId == null ? "SURVEY_CLOSE_REFUND" : "SURVEY_SLOT_EXPIRED_REFUND";

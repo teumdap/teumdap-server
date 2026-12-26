@@ -2,6 +2,7 @@ package com.formasiserver.domain.admin.controller;
 
 import static com.formasiserver.global.config.SwaggerConfig.BEARER_AUTH;
 
+import com.formasiserver.domain.admin.dto.request.AdminReportCancelRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportFilter;
 import com.formasiserver.domain.admin.dto.request.AdminSeedResponseReclaimRequest;
@@ -127,4 +128,19 @@ public interface AdminApi {
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "신고 ID", example = "17") long reportId,
             AdminReportDecisionRequest request);
+
+    @Operation(summary = "어드민 신고 취소", description = """
+            회수 완료된 신고를 취소하고 응답자의 도움 시간을 일반 시간으로 복구합니다.
+            운영 계정 또는 일반 설문의 등록자 계정에서 복구한 시간만큼 차감합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "신고 취소 및 시간 복구 성공", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "복구 재원이 올바르지 않습니다.")
+    @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
+    @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
+    @ApiResponse(responseCode = "404", description = "신고를 찾을 수 없습니다.")
+    @ApiResponse(responseCode = "409", description = "회수 완료 상태가 아닙니다.")
+    ResponseEntity<BaseResponse<AdminReportDecisionResponse>> cancelReport(
+            @Parameter(hidden = true) AuthenticatedUser principal,
+            @Parameter(description = "신고 ID", example = "17") long reportId,
+            AdminReportCancelRequest request);
 }

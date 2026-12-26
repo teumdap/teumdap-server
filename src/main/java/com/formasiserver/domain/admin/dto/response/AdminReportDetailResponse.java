@@ -38,7 +38,11 @@ public record AdminReportDetailResponse(
             @Nullable Instant processedAt,
             @Nullable Integer reclaimedMinutes,
             @Nullable String reclaimExplanation,
-            boolean returnedToReporter
+            boolean returnedToReporter,
+            @Nullable UUID canceledBy,
+            @Nullable Instant canceledAt,
+            @Schema(description = "취소할 때 등록자에게 차감한 도움 시간(분). 운영 계정에서 복구하면 0, 취소 차감 기록이 없으면 null")
+            @Nullable Integer reporterDebitedMinutes
     ) {
     }
 }
