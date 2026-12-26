@@ -1,0 +1,1 @@
+ALTER TABLE notification ADD COLUMN IF NOT EXISTS report_id BIGINT;

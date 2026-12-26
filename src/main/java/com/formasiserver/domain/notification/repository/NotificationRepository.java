@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -14,11 +15,14 @@ public interface NotificationRepository extends Repository<Notification, Long> {
 
     @Modifying
     @Query(value = """
-            INSERT INTO notification (recipient_id, type, event_key, survey_id, survey_title, created_at, updated_at)
-            VALUES (:recipientId, :type, :eventKey, :surveyId, :surveyTitle, :createdAt, :createdAt)
+            INSERT INTO notification (recipient_id, type, event_key, survey_id, survey_title,
+                response_id, report_id, created_at, updated_at)
+            VALUES (:recipientId, :type, :eventKey, :surveyId, :surveyTitle,
+                :responseId, :reportId, :createdAt, :createdAt)
             ON CONFLICT (recipient_id, type, event_key) DO NOTHING
             """, nativeQuery = true)
-    int insertOnce(UUID recipientId, String type, String eventKey, long surveyId, String surveyTitle, Instant createdAt);
+    int insertOnce(UUID recipientId, String type, String eventKey, long surveyId, String surveyTitle,
+            @Nullable Long responseId, @Nullable Long reportId, Instant createdAt);
 
     Optional<Notification> findByIdAndRecipientIdAndCreatedAtGreaterThanEqual(long id, UUID recipientId, Instant cutoff);
 

@@ -16,6 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
+import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.auth.jwt.JwtProvider;
 import com.formasiserver.domain.auth.repository.AuthTokenRedisRepository;
 import com.formasiserver.domain.notification.service.NotificationCleanupScheduler;
@@ -94,6 +96,8 @@ class SurveyStartTest {
     private NotificationCleanupScheduler notificationCleanupScheduler;
     @Autowired
     private SurveyService surveyService;
+    @Autowired
+    private AdminService adminService;
     @Autowired
     private TransactionTemplate transactionTemplate;
     @MockitoBean
@@ -449,8 +453,20 @@ class SurveyStartTest {
                 {"decision":"RECLAIM","explanation":"운영진 회수 설명"}
                 """).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.processing.reclaimedMinutes").value(5));
+        notifications(reporter).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(
+                        Matchers.contains("REPORT_ACCEPTED", "NEW_SURVEY_RESPONSE")))
+                .andExpect(jsonPath("$.data.content[0].surveyId").value(surveyId))
+                .andExpect(jsonPath("$.data.content[0].responseId").value(responseId));
+        MvcResult inbox = notifications(respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(Matchers.contains("RESPONSE_RECLAIMED")))
+                .andExpect(jsonPath("$.data.content[0].reportId").value(reportId))
+                .andExpect(jsonPath("$.data.content[0].responseId").value(Matchers.nullValue()))
+                .andReturn();
+        long linkedReportId = JsonPath.<Number>read(inbox.getResponse().getContentAsString(),
+                "$.data.content[0].reportId").longValue();
         respondentReportDetail(reportId, reporter).andExpect(status().isNotFound());
-        MvcResult detail = respondentReportDetail(reportId, respondent).andExpect(status().isOk())
+        MvcResult detail = respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.data.reportId").value(reportId))
                 .andExpect(jsonPath("$.data.status").value("RECLAIMED"))
@@ -513,6 +529,11 @@ class SurveyStartTest {
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT s.status FROM survey_response s JOIN report r ON r.survey_response_id = s.id WHERE r.id = ?
                 """, String.class, reportId)).isEqualTo("CONFIRMED");
+        notifications(reporter).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(
+                        Matchers.contains("REPORT_ACCEPTED", "NEW_SURVEY_RESPONSE")));
+        notifications(respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(Matchers.contains("RESPONSE_RECLAIMED")));
     }
 
     @Test
@@ -535,6 +556,13 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.processing.returnedToReporter").value(false));
         decideReport(reportId, admin, body).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("REPORT_ALREADY_PROCESSED"));
+        long responseId = jdbcTemplate.queryForObject("SELECT survey_response_id FROM report WHERE id = ?",
+                Long.class, reportId);
+        notifications(reporter).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(
+                        Matchers.contains("REPORT_REJECTED", "NEW_SURVEY_RESPONSE")))
+                .andExpect(jsonPath("$.data.content[0].responseId").value(responseId));
+        notifications(respondent).andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
         assertThat(jdbcTemplate.queryForList("""
                 SELECT f.type FROM time_transfer f JOIN report r ON r.survey_response_id = f.response_id WHERE r.id = ?
                 """, String.class, reportId)).containsExactly("SURVEY_RESPONSE_CONFIRMED");
@@ -566,6 +594,31 @@ class SurveyStartTest {
         assertThat(jdbcTemplate.queryForList("""
                 SELECT f.type FROM time_transfer f JOIN report r ON r.survey_response_id = f.response_id WHERE r.id = ?
                 """, String.class, reportId)).containsExactly("SURVEY_RESPONSE_CONFIRMED");
+    }
+
+    @Test
+    void rollsBackReportNotificationsWithTheDecision() throws Exception {
+        UUID admin = member("ACTIVE");
+        UUID reporter = member("ACTIVE");
+        UUID respondent = member("ACTIVE");
+        createOwnerAccount(reporter);
+        long reportId = fileReport(reporter, respondent);
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            var request = new AdminReportDecisionRequest(AdminReportDecisionRequest.Decision.RECLAIM, null);
+            adminService.decideReport(reportId, admin, request);
+            assertThat(jdbcTemplate.queryForList("""
+                    SELECT type FROM notification WHERE recipient_id IN (?, ?) ORDER BY id
+                    """, String.class, reporter, respondent))
+                    .containsExactly("NEW_SURVEY_RESPONSE", "REPORT_ACCEPTED", "RESPONSE_RECLAIMED");
+            transaction.setRollbackOnly();
+        });
+
+        notifications(reporter).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(Matchers.contains("NEW_SURVEY_RESPONSE")));
+        notifications(respondent).andExpect(status().isOk()).andExpect(jsonPath("$.data.content").isEmpty());
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM report WHERE id = ?", String.class, reportId))
+                .isEqualTo("PENDING_REVIEW");
     }
 
     @Test
@@ -873,8 +926,8 @@ class SurveyStartTest {
         }
         verify(screenshotStorage, times(1)).validateUploadedObject(surveyId, slot, OBJECT_KEY);
         assertThat(transferCount(surveyId)).isEqualTo(1);
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
-                Long.class, surveyId)).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForList("SELECT type FROM notification WHERE survey_id = ? ORDER BY id",
+                String.class, surveyId)).containsExactly("NEW_SURVEY_RESPONSE", "SURVEY_GOAL_REACHED");
         assertThat(jdbcTemplate.queryForMap("""
                 SELECT status, screenshot_key, perceived_duration, actual_duration_seconds
                 FROM survey_response WHERE id = ?
@@ -914,8 +967,8 @@ class SurveyStartTest {
         UUID owner = member("ACTIVE");
         UUID first = member("ACTIVE");
         UUID second = member("ACTIVE");
-        long surveyId = survey(owner, 2, 5);
-        reserve(surveyId, 10, 0);
+        long surveyId = survey(owner, 3, 5);
+        reserve(surveyId, 15, 0);
         jdbcTemplate.update("UPDATE users SET notification_enabled = false, role = 'ADMIN' WHERE user_id = ?", owner);
 
         submit(surveyId, startSlot(surveyId, first), first).andExpect(status().isOk());
@@ -984,7 +1037,7 @@ class SurveyStartTest {
     }
 
     @Test
-    void confirmsASeedSurveyResponseWithoutCreatingAnOwnerNotification() throws Exception {
+    void recordsOnlyARespondentReclaimNotificationForASeedSurvey() throws Exception {
         UUID admin = member("ACTIVE");
         UUID respondent = member("ACTIVE");
         jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
@@ -998,10 +1051,38 @@ class SurveyStartTest {
         surveys.add(surveyId);
         reserve(surveyId, 5, 0);
 
-        submit(surveyId, startSlot(surveyId, respondent), respondent).andExpect(status().isOk())
+        long responseId = startSlot(surveyId, respondent);
+        submit(surveyId, responseId, respondent).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
                 Long.class, surveyId)).isZero();
+
+        String reclaim = "/api/v1/admin/seed-surveys/{surveyId}/responses/{responseId}/reclaim";
+        String access = jwtProvider.issueAccessToken(admin).value();
+        String request = """
+                {"reason":"운영진 회수 설명"}
+                """;
+        MvcResult decision = mvc.perform(post(reclaim, surveyId, responseId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isOk()).andReturn();
+        mvc.perform(post(reclaim, surveyId, responseId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
+                .contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("RESPONSE_ALREADY_REPORTED"));
+        long reportId = JsonPath.<Number>read(decision.getResponse().getContentAsString(), "$.data.reportId").longValue();
+        assertThat(jdbcTemplate.queryForList("SELECT recipient_id FROM notification WHERE survey_id = ?",
+                UUID.class, surveyId)).containsExactly(respondent);
+        MvcResult inbox = notifications(respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type").value(Matchers.contains("RESPONSE_RECLAIMED")))
+                .andExpect(jsonPath("$.data.content[0].reportId").value(reportId))
+                .andReturn();
+        long linkedReportId = JsonPath.<Number>read(inbox.getResponse().getContentAsString(),
+                "$.data.content[0].reportId").longValue();
+        respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
+                .andExpect(jsonPath("$.data.explanation").value("운영진 회수 설명"));
     }
 
     @Test
@@ -1017,7 +1098,7 @@ class SurveyStartTest {
                     new SurveySubmitRequest(OBJECT_KEY, PerceivedDuration.ABOUT_THE_SAME));
             assertThat(result.status()).isEqualTo(SurveyResponseStatus.CONFIRMED);
             assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE survey_id = ?",
-                    Long.class, surveyId)).isEqualTo(1L);
+                    Long.class, surveyId)).isEqualTo(2L);
             transaction.setRollbackOnly();
         });
 
@@ -1248,7 +1329,14 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.recruitment.remainingCount").value(1));
         assertThat(jdbcTemplate.queryForMap("SELECT status, closed_at FROM survey WHERE id = ?", surveyId))
                 .containsEntry("status", "OPEN").containsEntry("closed_at", null);
-        start(surveyId, member("ACTIVE")).andExpect(status().isOk());
+        UUID secondParticipant = member("ACTIVE");
+        long secondSlot = startSlot(surveyId, secondParticipant);
+        submit(surveyId, secondSlot, secondParticipant).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT type FROM notification WHERE survey_id = ? ORDER BY id
+                """, String.class, surveyId))
+                .containsExactly("NEW_SURVEY_RESPONSE", "SURVEY_GOAL_REACHED",
+                        "NEW_SURVEY_RESPONSE", "SURVEY_GOAL_REACHED");
     }
 
     @Test
@@ -1600,6 +1688,11 @@ class SurveyStartTest {
 
     private ResultActions respondentReportDetail(long reportId, UUID userId) throws Exception {
         return mvc.perform(get(RESPONDENT_REPORT, reportId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(userId).value()));
+    }
+
+    private ResultActions notifications(UUID userId) throws Exception {
+        return mvc.perform(get(NOTIFICATIONS)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(userId).value()));
     }
 

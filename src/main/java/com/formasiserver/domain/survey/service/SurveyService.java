@@ -769,10 +769,11 @@ public class SurveyService {
         }
         response.finish(now, request.objectKey(), request.perceivedDuration(), true);
         long balance = helpTimeService.payForSurveyResponse(response, now);
+        notificationService.recordNewSurveyResponse(survey, response.getId(), now);
         if (seats.status() == SurveyStatus.OPEN && seats.confirmed() + 1 == survey.getTargetCount()) {
             survey.reachGoal(now);
+            notificationService.recordSurveyGoalReached(survey, response.getId(), now);
         }
-        notificationService.recordNewSurveyResponse(survey, response.getId(), now);
         return submissionResult(response, balance);
     }
 

@@ -35,9 +35,19 @@ public class Notification extends BaseTimeEntity {
     private String surveyTitle;
 
     @Nullable
+    private Long responseId;
+
+    @Nullable
+    private Long reportId;
+
+    @Nullable
     private Instant readAt;
 
     public enum Type {
-        NEW_SURVEY_RESPONSE
+        NEW_SURVEY_RESPONSE,
+        SURVEY_GOAL_REACHED,
+        REPORT_ACCEPTED,
+        REPORT_REJECTED,
+        RESPONSE_RECLAIMED
     }
 }

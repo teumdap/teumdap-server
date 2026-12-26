@@ -33,6 +33,10 @@ public class FirebaseWebPushSender {
         Notification notification = delivery.getNotification();
         String body = switch (notification.getType()) {
             case NEW_SURVEY_RESPONSE -> "설문에 새 응답이 도착했어요.";
+            case SURVEY_GOAL_REACHED -> "설문 응답자 모집이 완료됐어요.";
+            case REPORT_ACCEPTED -> "신고가 인정되어 도움 시간을 돌려드렸어요.";
+            case REPORT_REJECTED -> "신고가 반려됐어요.";
+            case RESPONSE_RECLAIMED -> "설문 응답으로 받은 도움 시간이 회수됐어요.";
         };
         Message message = Message.builder()
                 .setFid(delivery.getFid())

@@ -3,9 +3,12 @@ package com.formasiserver.domain.notification.service;
 import com.formasiserver.domain.notification.config.WebPushProperties;
 import com.formasiserver.domain.notification.dto.NotificationResponse;
 import com.formasiserver.domain.notification.entity.Notification;
+import com.formasiserver.domain.notification.entity.Notification.Type;
 import com.formasiserver.domain.notification.repository.NotificationRepository;
 import com.formasiserver.domain.notification.repository.WebPushDeliveryRepository;
+import com.formasiserver.domain.survey.entity.Report;
 import com.formasiserver.domain.survey.entity.Survey;
+import com.formasiserver.domain.survey.entity.SurveyResponse;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
 import com.formasiserver.global.response.CursorSliceResponse;
@@ -32,14 +35,43 @@ public class NotificationService {
 
     @Transactional
     public void recordNewSurveyResponse(Survey survey, long responseId, Instant confirmedAt) {
-        if (survey.isSeedSurvey()) {
-            return;
+        recordForSurveyOwner(survey, Type.NEW_SURVEY_RESPONSE, responseId, null, confirmedAt);
+    }
+
+    @Transactional
+    public void recordSurveyGoalReached(Survey survey, long finalResponseId, Instant reachedAt) {
+        recordForSurveyOwner(survey, Type.SURVEY_GOAL_REACHED, finalResponseId, null, reachedAt);
+    }
+
+    @Transactional
+    public void recordReportDecision(Report report) {
+        SurveyResponse response = report.getSurveyResponse();
+        Survey survey = response.getSurvey();
+        long reportId = report.getId();
+        Instant processedAt = report.getProcessedAt();
+        switch (report.getStatus()) {
+            case RECLAIMED -> {
+                recordForSurveyOwner(survey, Type.REPORT_ACCEPTED, reportId, response.getId(), processedAt);
+                record(response.getUser().getUserId(), survey, Type.RESPONSE_RECLAIMED, reportId,
+                        null, reportId, processedAt);
+            }
+            case REJECTED -> recordForSurveyOwner(survey, Type.REPORT_REJECTED, reportId, response.getId(), processedAt);
+            default -> throw new IllegalArgumentException("신고 반환 또는 반려가 완료되어야 합니다.");
         }
-        UUID recipientId = survey.getUser().getUserId();
-        String type = Notification.Type.NEW_SURVEY_RESPONSE.name();
-        String eventKey = Long.toString(responseId);
+    }
+
+    private void recordForSurveyOwner(Survey survey, Type type, long eventId, @Nullable Long responseId, Instant now) {
+        if (!survey.isSeedSurvey()) {
+            record(survey.getUser().getUserId(), survey, type, eventId, responseId, null, now);
+        }
+    }
+
+    private void record(UUID recipientId, Survey survey, Type notificationType, long eventId,
+            @Nullable Long responseId, @Nullable Long reportId, Instant now) {
+        String type = notificationType.name();
+        String eventKey = Long.toString(eventId);
         int inserted = repository.insertOnce(recipientId, type, eventKey, survey.getId(), survey.getTitle(),
-                confirmedAt);
+                responseId, reportId, now);
         if (inserted == 1 && webPushProperties.enabled()) {
             deliveryRepository.enqueueForNotification(recipientId, type, eventKey);
         }

@@ -16,6 +16,7 @@ import com.formasiserver.domain.helptime.repository.TimeAccountRepository.Balanc
 import com.formasiserver.domain.helptime.repository.TimeTransactionQueryRepository.SystemMovement;
 import com.formasiserver.domain.helptime.repository.TimeTransactionRepository;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
+import com.formasiserver.domain.notification.service.NotificationService;
 import com.formasiserver.domain.survey.entity.Report;
 import com.formasiserver.domain.survey.entity.Report.Status;
 import com.formasiserver.domain.survey.entity.ReportReason;
@@ -63,6 +64,7 @@ public class AdminService {
     private final SurveyService surveyService;
     private final TimeAccountRepository timeAccountRepository;
     private final TimeTransactionRepository timeTransactionRepository;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public AdminHelpTimeSummaryResponse getHelpTimeSummary() {
@@ -158,6 +160,7 @@ public class AdminService {
         } else {
             report.reject(adminId, Instant.now().truncatedTo(ChronoUnit.MICROS));
         }
+        notificationService.recordReportDecision(report);
         return new AdminReportDecisionResponse(reportId, report.getStatus(), toProcessing(report));
     }
 
@@ -168,6 +171,7 @@ public class AdminService {
         Report report = Report.submit(response, ReportReason.OTHER, explanation, null, List.of());
         reclaim(report, adminId, explanation);
         reportRepository.save(report);
+        notificationService.recordReportDecision(report);
         return new AdminReportDecisionResponse(report.getId(), report.getStatus(), toProcessing(report));
     }
 
