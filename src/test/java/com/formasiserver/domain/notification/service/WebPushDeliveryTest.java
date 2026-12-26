@@ -71,6 +71,7 @@ class WebPushDeliveryTest {
 
         assertThat(notifications.findPage(owner, null, 10).content()).hasSize(1);
         assertThat(statuses(owner)).containsExactly("PENDING", "PENDING");
+        assertThat(suppressionReasons(owner)).containsExactly((String) null);
         when(messaging.send(any())).thenReturn("accepted");
         worker.sendPending();
         worker.sendPending();
@@ -82,15 +83,19 @@ class WebPushDeliveryTest {
     @Test
     void rollsBackInboxAndDeliveryTogether() {
         UUID owner = member();
+        UUID withoutBrowser = member();
         registrations.register(owner, FIRST_BROWSER);
         new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
             record(owner, 1);
+            record(withoutBrowser, 1);
             assertThat(statuses(owner)).containsExactly("PENDING");
+            assertThat(suppressionReasons(withoutBrowser)).containsExactly("NO_ACTIVE_REGISTRATION");
             transaction.setRollbackOnly();
         });
 
         assertThat(statuses(owner)).isEmpty();
         assertThat(notifications.findPage(owner, null, 10).content()).isEmpty();
+        assertThat(suppressionReasons(withoutBrowser)).isEmpty();
         worker.sendPending();
         verifyNoInteractions(messaging);
     }
@@ -102,12 +107,41 @@ class WebPushDeliveryTest {
         record(owner, 1);
         userService.updateNotificationSettings(owner, false);
         record(owner, 2);
+        registrations.unregister(owner, FIRST_BROWSER);
+        record(owner, 3);
         userService.updateNotificationSettings(owner, true);
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 2);
+        record(owner, 3);
         worker.sendPending();
 
         verifyNoInteractions(messaging);
         assertThat(statuses(owner)).containsExactly("SKIPPED");
+        assertThat(notifications.findPage(owner, null, 10).content()).hasSize(3);
+        assertThat(suppressionReasons(owner)).containsExactly(null, "NOTIFICATIONS_DISABLED", "NOTIFICATIONS_DISABLED");
+    }
+
+    @Test
+    void recordsMissingActiveBrowsersWithoutEnqueuingOldNotificationsAfterRegistration() {
+        UUID owner = member();
+        record(owner, 1);
+        registrations.register(owner, FIRST_BROWSER);
+        jdbc.update("UPDATE web_push_registration SET disabled_at = now() WHERE user_id = ?", owner);
+        record(owner, 2);
+
         assertThat(notifications.findPage(owner, null, 10).content()).hasSize(2);
+        assertThat(suppressionReasons(owner)).containsExactly("NO_ACTIVE_REGISTRATION", "NO_ACTIVE_REGISTRATION");
+        assertThat(statuses(owner)).isEmpty();
+
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 1);
+        record(owner, 2);
+        worker.sendPending();
+        verifyNoInteractions(messaging);
+        assertThat(statuses(owner)).isEmpty();
+        record(owner, 3);
+        assertThat(statuses(owner)).containsExactly("PENDING");
+        assertThat(suppressionReasons(owner)).containsExactly("NO_ACTIVE_REGISTRATION", "NO_ACTIVE_REGISTRATION", null);
     }
 
     @Test
@@ -386,6 +420,12 @@ class WebPushDeliveryTest {
         return jdbc.queryForList("""
                 SELECT d.status FROM web_push_delivery d JOIN notification n ON n.id = d.notification_id
                 WHERE n.recipient_id = ? ORDER BY d.id
+                """, String.class, userId);
+    }
+
+    private List<String> suppressionReasons(UUID userId) {
+        return jdbc.queryForList("""
+                SELECT push_suppression_reason FROM notification WHERE recipient_id = ? ORDER BY id
                 """, String.class, userId);
     }
 

@@ -49,6 +49,11 @@ public class Notification extends BaseTimeEntity {
     private Instant pushExpiresAt;
 
     @Nullable
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
+    private WebPushSuppressionReason pushSuppressionReason;
+
+    @Nullable
     private Instant readAt;
 
     public enum Type {

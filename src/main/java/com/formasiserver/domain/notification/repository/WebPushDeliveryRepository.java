@@ -15,14 +15,11 @@ public interface WebPushDeliveryRepository extends Repository<WebPushDelivery, L
     @Query(value = """
             INSERT INTO web_push_delivery (notification_id, fid, registration_updated_at,
                 notification_settings_revision, status, created_at, updated_at)
-            SELECT n.id, r.fid, r.updated_at, u.notification_settings_revision, 'PENDING', n.created_at, n.created_at
-            FROM notification n
-            JOIN users u ON u.user_id = n.recipient_id
-            JOIN web_push_registration r ON r.user_id = n.recipient_id
-            WHERE n.recipient_id = :recipientId AND n.type = :type AND n.event_key = :eventKey
-                AND u.notification_enabled AND u.status = 'ACTIVE' AND r.disabled_at IS NULL
+            VALUES (:notificationId, :fid, :registrationUpdatedAt, :notificationSettingsRevision,
+                'PENDING', :createdAt, :createdAt)
             """, nativeQuery = true)
-    void enqueueForNotification(UUID recipientId, String type, String eventKey);
+    void enqueue(long notificationId, String fid, Instant registrationUpdatedAt,
+            long notificationSettingsRevision, Instant createdAt);
 
     @Query(value = """
             SELECT d.* FROM web_push_delivery d

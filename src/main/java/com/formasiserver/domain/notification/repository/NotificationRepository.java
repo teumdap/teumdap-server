@@ -1,6 +1,7 @@
 package com.formasiserver.domain.notification.repository;
 
 import com.formasiserver.domain.notification.entity.Notification;
+import com.formasiserver.domain.notification.entity.WebPushSuppressionReason;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +25,21 @@ public interface NotificationRepository extends Repository<Notification, Long> {
     int insertOnce(UUID recipientId, String type, String eventKey, @Nullable Long surveyId, @Nullable String surveyTitle,
             @Nullable Long responseId, @Nullable Long reportId, @Nullable Integer daysUntilExpiry,
             @Nullable Instant pushExpiresAt, Instant createdAt);
+
+    @Query(value = """
+            SELECT n.id AS notificationId, u.notification_enabled AS notificationEnabled,
+                u.status = 'ACTIVE' AS active, u.notification_settings_revision AS notificationSettingsRevision,
+                r.fid AS fid, r.updated_at AS registrationUpdatedAt
+            FROM notification n
+            JOIN users u ON u.user_id = n.recipient_id
+            LEFT JOIN web_push_registration r ON r.user_id = u.user_id AND r.disabled_at IS NULL
+            WHERE n.recipient_id = :recipientId AND n.type = :type AND n.event_key = :eventKey
+            """, nativeQuery = true)
+    List<PushTarget> findPushTargets(UUID recipientId, String type, String eventKey);
+
+    @Modifying
+    @Query("UPDATE Notification n SET n.pushSuppressionReason = :reason WHERE n.id = :notificationId")
+    void recordPushSuppression(long notificationId, WebPushSuppressionReason reason);
 
     Optional<Notification> findByIdAndRecipientIdAndCreatedAtGreaterThanEqual(long id, UUID recipientId, Instant cutoff);
 
@@ -52,4 +68,19 @@ public interface NotificationRepository extends Repository<Notification, Long> {
     @Modifying
     @Query("DELETE FROM Notification n WHERE n.createdAt < :cutoff")
     void deleteExpired(Instant cutoff);
+
+    interface PushTarget {
+
+        long getNotificationId();
+
+        boolean isNotificationEnabled();
+
+        boolean isActive();
+
+        long getNotificationSettingsRevision();
+
+        @Nullable String getFid();
+
+        @Nullable Instant getRegistrationUpdatedAt();
+    }
 }

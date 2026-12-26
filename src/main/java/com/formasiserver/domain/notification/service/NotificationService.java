@@ -4,7 +4,9 @@ import com.formasiserver.domain.notification.config.WebPushProperties;
 import com.formasiserver.domain.notification.dto.NotificationResponse;
 import com.formasiserver.domain.notification.entity.Notification;
 import com.formasiserver.domain.notification.entity.Notification.Type;
+import com.formasiserver.domain.notification.entity.WebPushSuppressionReason;
 import com.formasiserver.domain.notification.repository.NotificationRepository;
+import com.formasiserver.domain.notification.repository.NotificationRepository.PushTarget;
 import com.formasiserver.domain.notification.repository.WebPushDeliveryRepository;
 import com.formasiserver.domain.survey.entity.Report;
 import com.formasiserver.domain.survey.entity.Survey;
@@ -100,8 +102,30 @@ public class NotificationService {
         String type = notificationType.name();
         int inserted = repository.insertOnce(recipientId, type, eventKey, surveyId, surveyTitle,
                 responseId, reportId, daysUntilExpiry, pushExpiresAt, now);
-        if (inserted == 1 && webPushProperties.enabled()) {
-            deliveryRepository.enqueueForNotification(recipientId, type, eventKey);
+        if (inserted == 1) {
+            prepareWebPush(recipientId, type, eventKey, now);
+        }
+    }
+
+    private void prepareWebPush(UUID recipientId, String type, String eventKey, Instant now) {
+        List<PushTarget> targets = repository.findPushTargets(recipientId, type, eventKey);
+        PushTarget recipient = targets.getFirst();
+        long notificationId = recipient.getNotificationId();
+
+        if (!recipient.isNotificationEnabled()) {
+            repository.recordPushSuppression(notificationId, WebPushSuppressionReason.NOTIFICATIONS_DISABLED);
+            return;
+        }
+        // 활성 브라우저가 없으면 LEFT JOIN 결과에는 FID가 비어 있는 행 하나만 남는다.
+        if (recipient.getFid() == null) {
+            repository.recordPushSuppression(notificationId, WebPushSuppressionReason.NO_ACTIVE_REGISTRATION);
+            return;
+        }
+        if (webPushProperties.enabled() && recipient.isActive()) {
+            for (PushTarget target : targets) {
+                deliveryRepository.enqueue(notificationId, target.getFid(), target.getRegistrationUpdatedAt(),
+                        recipient.getNotificationSettingsRevision(), now);
+            }
         }
     }
 
