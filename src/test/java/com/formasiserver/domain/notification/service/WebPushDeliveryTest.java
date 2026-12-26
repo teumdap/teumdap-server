@@ -8,17 +8,25 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.formasiserver.domain.notification.entity.WebPushDelivery;
+import com.formasiserver.domain.notification.entity.WebPushDeliveryStatus;
 import com.formasiserver.domain.survey.entity.Survey;
 import com.formasiserver.domain.user.entity.User;
 import com.formasiserver.domain.user.service.UserService;
 import com.google.firebase.FirebaseApp;
+import com.google.firebase.IncomingHttpResponse;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.MessagingErrorCode;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +45,7 @@ class WebPushDeliveryTest {
     @Autowired private NotificationService notifications;
     @Autowired private WebPushRegistrationService registrations;
     @Autowired private WebPushDeliveryScheduler worker;
+    @Autowired private WebPushDeliveryService deliveries;
     @Autowired private UserService userService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
@@ -117,15 +126,15 @@ class WebPushDeliveryTest {
     }
 
     @Test
-    void disablesOnlyUnregisteredBrowsersAndDoesNotRetryErrors() throws Exception {
+    void disablesOnlyUnregisteredBrowsersAndDoesNotRetryPermanentErrors() throws Exception {
         UUID owner = member();
         registrations.register(owner, FIRST_BROWSER);
         record(owner, 1);
         registrations.register(owner, SECOND_BROWSER);
         record(owner, 2);
         FirebaseMessagingException unregistered = error(MessagingErrorCode.UNREGISTERED);
-        FirebaseMessagingException unavailable = error(MessagingErrorCode.UNAVAILABLE);
-        when(messaging.send(any())).thenThrow(unregistered, unavailable).thenReturn("accepted");
+        FirebaseMessagingException invalid = error(MessagingErrorCode.INVALID_ARGUMENT);
+        when(messaging.send(any())).thenThrow(unregistered, invalid).thenReturn("accepted");
 
         worker.sendPending();
         worker.sendPending();
@@ -156,6 +165,201 @@ class WebPushDeliveryTest {
         worker.sendPending();
         assertThat(disabled(newOwner)).isEmpty();
         assertThat(statuses(owner)).containsExactly("INVALID_REGISTRATION");
+    }
+
+    @Test
+    void retriesOnlyTheFailedBrowserAfterFcmRetryAfter() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+        registrations.register(owner, SECOND_BROWSER);
+        record(owner, 1);
+        FirebaseMessagingException unavailable = error(MessagingErrorCode.UNAVAILABLE);
+        IncomingHttpResponse response = mock(IncomingHttpResponse.class);
+        when(response.getHeaders()).thenReturn(Map.of("retry-after", List.of("180")));
+        when(unavailable.getHttpResponse()).thenReturn(response);
+        when(messaging.send(any())).thenThrow(unavailable).thenReturn("accepted");
+
+        Instant before = Instant.now();
+        worker.sendPending();
+        worker.sendPending();
+
+        verify(messaging, times(2)).send(any());
+        assertThat(statuses(owner)).containsExactlyInAnyOrder("PENDING", "SENT");
+        assertThat(availableAt()).isAfterOrEqualTo(before.plusSeconds(180));
+
+        makeDue("PENDING");
+        worker.sendPending();
+
+        verify(messaging, times(3)).send(any());
+        assertThat(statuses(owner)).containsOnly("SENT").hasSize(2);
+        assertThat(attempts(owner)).containsExactlyInAnyOrder(1, 2);
+    }
+
+    @Test
+    void usesExponentialBackoffAndStopsAfterFourAttempts() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 1);
+        FirebaseMessagingException quotaExceeded = error(MessagingErrorCode.QUOTA_EXCEEDED);
+        when(messaging.send(any())).thenThrow(quotaExceeded);
+
+        for (long delay : List.of(60L, 120L, 240L)) {
+            Instant before = Instant.now();
+            worker.sendPending();
+            assertThat(availableAt()).isAfterOrEqualTo(before.plusSeconds(delay));
+            assertThat(availableAt()).isBeforeOrEqualTo(Instant.now().plusSeconds(delay + 15));
+            makeDue("PENDING");
+        }
+        worker.sendPending();
+        worker.sendPending();
+
+        verify(messaging, times(4)).send(any());
+        assertThat(statuses(owner)).containsExactly("FAILED");
+        assertThat(attempts(owner)).containsExactly(4);
+    }
+
+    @Test
+    void skipsRetriesAfterSettingsChangeOrLogout() throws Exception {
+        UUID owner = member();
+        UUID other = member();
+        registrations.register(owner, FIRST_BROWSER);
+        registrations.register(other, SECOND_BROWSER);
+        record(owner, 1);
+        record(other, 1);
+        FirebaseMessagingException unavailable = error(MessagingErrorCode.UNAVAILABLE);
+        when(messaging.send(any())).thenThrow(unavailable);
+        worker.sendPending();
+        userService.updateNotificationSettings(owner, false);
+        userService.updateNotificationSettings(owner, true);
+        registrations.unregister(other, SECOND_BROWSER);
+        registrations.register(other, SECOND_BROWSER);
+        makeDue("PENDING");
+        worker.sendPending();
+
+        verify(messaging, times(2)).send(any());
+        assertThat(statuses(owner)).containsExactly("SKIPPED");
+        assertThat(statuses(other)).containsExactly("SKIPPED");
+    }
+
+    @Test
+    void ignoresARetryReturnedAfterTheUserTurnedNotificationsOffAndOn() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 1);
+        FirebaseMessagingException unavailable = error(MessagingErrorCode.UNAVAILABLE);
+        when(messaging.send(any())).thenAnswer(invocation -> {
+            userService.updateNotificationSettings(owner, false);
+            userService.updateNotificationSettings(owner, true);
+            throw unavailable;
+        });
+
+        worker.sendPending();
+        makeDue("PENDING");
+        worker.sendPending();
+
+        verify(messaging).send(any());
+        assertThat(statuses(owner)).containsExactly("SKIPPED");
+    }
+
+    @Test
+    void recoversExpiredClaimsAndIgnoresLateResultsFromThePreviousAttempt() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 1);
+        WebPushDelivery firstAttempt = deliveries.claimNext().orElseThrow();
+        worker.sendPending();
+        verifyNoInteractions(messaging);
+
+        makeDue("ATTEMPTED");
+        WebPushDelivery secondAttempt = deliveries.claimNext().orElseThrow();
+        deliveries.finishAttempt(firstAttempt,
+                new FirebaseWebPushSender.Result(WebPushDeliveryStatus.INVALID_REGISTRATION, null));
+        assertThat(disabled(owner)).isEmpty();
+        assertThat(statuses(owner)).containsExactly("ATTEMPTED");
+        assertThat(secondAttempt.getAttemptCount()).isEqualTo(2);
+
+        makeDue("ATTEMPTED");
+        when(messaging.send(any())).thenReturn("accepted");
+        worker.sendPending();
+        verify(messaging).send(any());
+        assertThat(statuses(owner)).containsExactly("SENT");
+        assertThat(attempts(owner)).containsExactly(3);
+    }
+
+    @Test
+    void closesTheExpiredFinalAttemptWithoutAnotherSend() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 1);
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            assertThat(deliveries.claimNext().orElseThrow().getAttemptCount()).isEqualTo(attempt);
+            makeDue("ATTEMPTED");
+        }
+
+        worker.sendPending();
+        assertThat(statuses(owner)).containsExactly("FAILED");
+        assertThat(attempts(owner)).containsExactly(4);
+        verifyNoInteractions(messaging);
+    }
+
+    @Test
+    void secondWorkerSkipsLockedAndClaimedJobs() throws Exception {
+        UUID owner = member();
+        registrations.register(owner, FIRST_BROWSER);
+        record(owner, 1);
+        record(owner, 2);
+
+        try (var workers = Executors.newSingleThreadExecutor()) {
+            CountDownLatch firstLocked = new CountDownLatch(1);
+            CountDownLatch finishFirstClaim = new CountDownLatch(1);
+            var first = workers.submit(() -> new TransactionTemplate(transactionManager).execute(transaction -> {
+                WebPushDelivery claimed = deliveries.claimNext().orElseThrow();
+                firstLocked.countDown();
+                await(finishFirstClaim);
+                return claimed;
+            }));
+            try {
+                await(firstLocked);
+                worker.sendPending();
+                assertThat(statuses(owner)).containsExactly("PENDING", "SENT");
+            } finally {
+                finishFirstClaim.countDown();
+            }
+            WebPushDelivery claimed = first.get(10, TimeUnit.SECONDS);
+            worker.sendPending();
+            verify(messaging).send(any());
+            assertThat(statuses(owner)).containsExactly("ATTEMPTED", "SENT");
+            deliveries.finishAttempt(claimed, new FirebaseWebPushSender.Result(WebPushDeliveryStatus.SENT, null));
+            assertThat(statuses(owner)).containsExactly("SENT", "SENT");
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    private void makeDue(String status) {
+        jdbc.update("""
+                UPDATE web_push_delivery SET available_at = now() - interval '1 second'
+                WHERE status = ? AND available_at IS NOT NULL
+                """, status);
+    }
+
+    private Instant availableAt() {
+        return jdbc.queryForObject("SELECT available_at FROM web_push_delivery WHERE status = 'PENDING'",
+                (row, index) -> row.getObject(1, OffsetDateTime.class).toInstant());
+    }
+
+    private List<Integer> attempts(UUID userId) {
+        return jdbc.queryForList("""
+                SELECT d.attempt_count FROM web_push_delivery d JOIN notification n ON n.id = d.notification_id
+                WHERE n.recipient_id = ? ORDER BY d.id
+                """, Integer.class, userId);
     }
 
     private void record(UUID ownerId, long responseId) {

@@ -1,6 +1,7 @@
 package com.formasiserver.domain.notification.service;
 
 import com.formasiserver.domain.notification.entity.WebPushDelivery;
+import com.formasiserver.domain.notification.entity.WebPushDeliveryStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,8 +21,12 @@ public class WebPushDeliveryScheduler {
             initialDelayString = "${notification.web-push.poll-interval}",
             scheduler = "webPushTaskScheduler")
     public void sendPending() {
-        for (WebPushDelivery delivery : deliveries.findPending(BATCH_SIZE)) {
-            if (deliveries.beginAttempt(delivery.getId())) {
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            WebPushDelivery delivery = deliveries.claimNext().orElse(null);
+            if (delivery == null) {
+                return;
+            }
+            if (delivery.getStatus() == WebPushDeliveryStatus.ATTEMPTED) {
                 deliveries.finishAttempt(delivery, sender.send(delivery));
             }
         }

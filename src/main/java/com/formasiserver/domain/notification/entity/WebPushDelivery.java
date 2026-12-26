@@ -38,4 +38,21 @@ public class WebPushDelivery extends BaseTimeEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private WebPushDeliveryStatus status;
+
+    @Column(nullable = false)
+    private int attemptCount;
+
+    // PENDING의 재시도 시각 또는 ATTEMPTED의 선점 만료 시각이다.
+    private Instant availableAt;
+
+    public void beginAttempt(Instant leaseExpiresAt) {
+        status = WebPushDeliveryStatus.ATTEMPTED;
+        attemptCount++;
+        availableAt = leaseExpiresAt;
+    }
+
+    public void close(WebPushDeliveryStatus status) {
+        this.status = status;
+        availableAt = null;
+    }
 }
