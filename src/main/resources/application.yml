@@ -42,6 +42,12 @@ springdoc:
   swagger-ui:
     path: /api-docs
 
+notification:
+  web-push:
+    enabled: ${WEB_PUSH_ENABLED:false}
+    project-id: ${FIREBASE_PROJECT_ID:}
+    poll-interval: ${WEB_PUSH_POLL_INTERVAL:5s}
+
 help-time:
   signup-bonus:
     expiry-interval: ${SIGNUP_BONUS_EXPIRY_INTERVAL:1h}

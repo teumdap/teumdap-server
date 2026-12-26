@@ -1,8 +1,10 @@
 package com.formasiserver.domain.notification.service;
 
+import com.formasiserver.domain.notification.config.WebPushProperties;
 import com.formasiserver.domain.notification.dto.NotificationResponse;
 import com.formasiserver.domain.notification.entity.Notification;
 import com.formasiserver.domain.notification.repository.NotificationRepository;
+import com.formasiserver.domain.notification.repository.WebPushDeliveryRepository;
 import com.formasiserver.domain.survey.entity.Survey;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
@@ -25,14 +27,22 @@ public class NotificationService {
     private static final int MAX_PAGE_SIZE = 50;
 
     private final NotificationRepository repository;
+    private final WebPushDeliveryRepository deliveryRepository;
+    private final WebPushProperties webPushProperties;
 
     @Transactional
     public void recordNewSurveyResponse(Survey survey, long responseId, Instant confirmedAt) {
         if (survey.isSeedSurvey()) {
             return;
         }
-        repository.insertOnce(survey.getUser().getUserId(), Notification.Type.NEW_SURVEY_RESPONSE.name(),
-                Long.toString(responseId), survey.getId(), survey.getTitle(), confirmedAt);
+        UUID recipientId = survey.getUser().getUserId();
+        String type = Notification.Type.NEW_SURVEY_RESPONSE.name();
+        String eventKey = Long.toString(responseId);
+        int inserted = repository.insertOnce(recipientId, type, eventKey, survey.getId(), survey.getTitle(),
+                confirmedAt);
+        if (inserted == 1 && webPushProperties.enabled()) {
+            deliveryRepository.enqueueForNotification(recipientId, type, eventKey);
+        }
     }
 
     @Transactional(readOnly = true)

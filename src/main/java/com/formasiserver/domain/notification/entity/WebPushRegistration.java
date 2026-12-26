@@ -4,10 +4,12 @@ import com.formasiserver.global.entity.BaseTimeEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 @Getter
 @Entity
@@ -20,4 +22,7 @@ public class WebPushRegistration extends BaseTimeEntity {
 
     @Column(nullable = false)
     private UUID userId;
+
+    @Nullable
+    private Instant disabledAt;
 }

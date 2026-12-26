@@ -47,6 +47,9 @@ public class User extends BaseTimeEntity {
     @Column(name = "notification_enabled", nullable = false)
     private boolean notificationEnabled;
 
+    @Column(nullable = false)
+    private long notificationSettingsRevision;
+
     public static User of(String kakaoId) {
         User user = new User();
         user.kakaoId = kakaoId;
@@ -61,6 +64,9 @@ public class User extends BaseTimeEntity {
     }
 
     public void changeNotificationEnabled(boolean notificationEnabled) {
+        if (this.notificationEnabled && !notificationEnabled) {
+            notificationSettingsRevision++;
+        }
         this.notificationEnabled = notificationEnabled;
     }
 

@@ -18,7 +18,7 @@ public interface NotificationRepository extends Repository<Notification, Long> {
             VALUES (:recipientId, :type, :eventKey, :surveyId, :surveyTitle, :createdAt, :createdAt)
             ON CONFLICT (recipient_id, type, event_key) DO NOTHING
             """, nativeQuery = true)
-    void insertOnce(UUID recipientId, String type, String eventKey, long surveyId, String surveyTitle, Instant createdAt);
+    int insertOnce(UUID recipientId, String type, String eventKey, long surveyId, String surveyTitle, Instant createdAt);
 
     Optional<Notification> findByIdAndRecipientIdAndCreatedAtGreaterThanEqual(long id, UUID recipientId, Instant cutoff);
 
