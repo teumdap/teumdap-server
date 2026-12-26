@@ -46,6 +46,9 @@ public class Notification extends BaseTimeEntity {
     private Integer daysUntilExpiry;
 
     @Nullable
+    private Instant pushExpiresAt;
+
+    @Nullable
     private Instant readAt;
 
     public enum Type {

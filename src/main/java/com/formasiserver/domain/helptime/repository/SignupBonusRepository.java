@@ -22,7 +22,7 @@ public interface SignupBonusRepository extends JpaRepository<SignupBonus, Long> 
     List<UUID> findExpiredUserIds(@Param("now") Instant now);
 
     @Query("""
-            select bonus.id as bonusId, bonus.user.userId as userId
+            select bonus.id as bonusId, bonus.user.userId as userId, bonus.expiresAt as expiresAt
             from SignupBonus bonus
             join TimeAccount account on account.user = bonus.user
             where bonus.reclaimedAt is null and bonus.grantedAt <= :now
@@ -36,5 +36,7 @@ public interface SignupBonusRepository extends JpaRepository<SignupBonus, Long> 
         long getBonusId();
 
         UUID getUserId();
+
+        Instant getExpiresAt();
     }
 }

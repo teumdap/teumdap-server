@@ -37,7 +37,8 @@ public class SignupBonusExpiryReminderScheduler {
             for (var recipient : signupBonusRepository.findExpiryReminderRecipients(now, fromInclusive, toExclusive)) {
                 try {
                     notificationService.recordSignupBonusExpiryReminder(
-                            recipient.getUserId(), recipient.getBonusId(), daysUntilExpiry, now);
+                            recipient.getUserId(), recipient.getBonusId(), daysUntilExpiry,
+                            recipient.getExpiresAt(), now);
                 } catch (RuntimeException exception) {
                     log.error("가입 혜택 만료 알림 생성 실패 bonusId={} daysUntilExpiry={}",
                             recipient.getBonusId(), daysUntilExpiry, exception);

@@ -55,6 +55,19 @@ class SignupBonusExpiryReminderTest {
                 SELECT d.status FROM web_push_delivery d JOIN notification n ON n.id = d.notification_id
                 WHERE n.recipient_id = ?
                 """, String.class, userId)).containsExactly("PENDING");
+        assertThat(jdbc.queryForObject("SELECT push_expires_at FROM notification WHERE recipient_id = ?",
+                OffsetDateTime.class, userId).toInstant()).isEqualTo(NOW.plus(1, ChronoUnit.DAYS));
+    }
+
+    @Test
+    void limitsThePushDeadlineToTheActualBonusExpiry() {
+        Instant expiry = NOW.plus(1, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS);
+        UUID userId = createBonus(expiry, 15, true);
+
+        scheduler.remindExpiringBonuses(NOW.plus(9, ChronoUnit.HOURS));
+
+        assertThat(jdbc.queryForObject("SELECT push_expires_at FROM notification WHERE recipient_id = ?",
+                OffsetDateTime.class, userId).toInstant()).isEqualTo(expiry);
     }
 
     @Test

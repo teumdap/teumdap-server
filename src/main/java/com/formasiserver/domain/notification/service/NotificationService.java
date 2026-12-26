@@ -73,9 +73,13 @@ public class NotificationService {
     }
 
     @Transactional
-    public void recordSignupBonusExpiryReminder(UUID recipientId, long bonusId, int daysUntilExpiry, Instant now) {
+    public void recordSignupBonusExpiryReminder(UUID recipientId, long bonusId, int daysUntilExpiry,
+            Instant bonusExpiresAt, Instant now) {
         String eventKey = bonusId + ":" + daysUntilExpiry;
-        record(recipientId, Type.SIGNUP_BONUS_EXPIRING, eventKey, null, null, null, null, daysUntilExpiry, now);
+        Instant maxPushExpiry = now.plus(Duration.ofDays(1));
+        Instant pushExpiresAt = bonusExpiresAt.isBefore(maxPushExpiry) ? bonusExpiresAt : maxPushExpiry;
+        record(recipientId, Type.SIGNUP_BONUS_EXPIRING, eventKey, null, null, null, null,
+                daysUntilExpiry, pushExpiresAt, now);
     }
 
     private void recordForSurveyOwner(Survey survey, Type type, long eventId, Long responseId, Instant now) {
@@ -87,14 +91,15 @@ public class NotificationService {
     private void record(UUID recipientId, Survey survey, Type notificationType, long eventId,
             Long responseId, Long reportId, Instant now) {
         record(recipientId, notificationType, Long.toString(eventId), survey.getId(), survey.getTitle(),
-                responseId, reportId, null, now);
+                responseId, reportId, null, null, now);
     }
 
     private void record(UUID recipientId, Type notificationType, String eventKey, Long surveyId,
-            String surveyTitle, Long responseId, Long reportId, Integer daysUntilExpiry, Instant now) {
+            String surveyTitle, Long responseId, Long reportId, Integer daysUntilExpiry, Instant pushExpiresAt,
+            Instant now) {
         String type = notificationType.name();
         int inserted = repository.insertOnce(recipientId, type, eventKey, surveyId, surveyTitle,
-                responseId, reportId, daysUntilExpiry, now);
+                responseId, reportId, daysUntilExpiry, pushExpiresAt, now);
         if (inserted == 1 && webPushProperties.enabled()) {
             deliveryRepository.enqueueForNotification(recipientId, type, eventKey);
         }
