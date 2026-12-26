@@ -16,13 +16,13 @@ public interface NotificationRepository extends Repository<Notification, Long> {
     @Modifying
     @Query(value = """
             INSERT INTO notification (recipient_id, type, event_key, survey_id, survey_title,
-                response_id, report_id, created_at, updated_at)
+                response_id, report_id, days_until_expiry, created_at, updated_at)
             VALUES (:recipientId, :type, :eventKey, :surveyId, :surveyTitle,
-                :responseId, :reportId, :createdAt, :createdAt)
+                :responseId, :reportId, :daysUntilExpiry, :createdAt, :createdAt)
             ON CONFLICT (recipient_id, type, event_key) DO NOTHING
             """, nativeQuery = true)
-    int insertOnce(UUID recipientId, String type, String eventKey, long surveyId, String surveyTitle,
-            @Nullable Long responseId, @Nullable Long reportId, Instant createdAt);
+    int insertOnce(UUID recipientId, String type, String eventKey, @Nullable Long surveyId, @Nullable String surveyTitle,
+            @Nullable Long responseId, @Nullable Long reportId, @Nullable Integer daysUntilExpiry, Instant createdAt);
 
     Optional<Notification> findByIdAndRecipientIdAndCreatedAtGreaterThanEqual(long id, UUID recipientId, Instant cutoff);
 

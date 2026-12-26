@@ -60,18 +60,29 @@ public class NotificationService {
         }
     }
 
-    private void recordForSurveyOwner(Survey survey, Type type, long eventId, @Nullable Long responseId, Instant now) {
+    @Transactional
+    public void recordSignupBonusExpiryReminder(UUID recipientId, long bonusId, int daysUntilExpiry, Instant now) {
+        String eventKey = bonusId + ":" + daysUntilExpiry;
+        record(recipientId, Type.SIGNUP_BONUS_EXPIRING, eventKey, null, null, null, null, daysUntilExpiry, now);
+    }
+
+    private void recordForSurveyOwner(Survey survey, Type type, long eventId, Long responseId, Instant now) {
         if (!survey.isSeedSurvey()) {
             record(survey.getUser().getUserId(), survey, type, eventId, responseId, null, now);
         }
     }
 
     private void record(UUID recipientId, Survey survey, Type notificationType, long eventId,
-            @Nullable Long responseId, @Nullable Long reportId, Instant now) {
+            Long responseId, Long reportId, Instant now) {
+        record(recipientId, notificationType, Long.toString(eventId), survey.getId(), survey.getTitle(),
+                responseId, reportId, null, now);
+    }
+
+    private void record(UUID recipientId, Type notificationType, String eventKey, Long surveyId,
+            String surveyTitle, Long responseId, Long reportId, Integer daysUntilExpiry, Instant now) {
         String type = notificationType.name();
-        String eventKey = Long.toString(eventId);
-        int inserted = repository.insertOnce(recipientId, type, eventKey, survey.getId(), survey.getTitle(),
-                responseId, reportId, now);
+        int inserted = repository.insertOnce(recipientId, type, eventKey, surveyId, surveyTitle,
+                responseId, reportId, daysUntilExpiry, now);
         if (inserted == 1 && webPushProperties.enabled()) {
             deliveryRepository.enqueueForNotification(recipientId, type, eventKey);
         }

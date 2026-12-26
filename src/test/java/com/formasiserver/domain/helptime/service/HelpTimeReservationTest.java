@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.formasiserver.domain.helptime.dto.request.HelpTimeFilter;
+import com.formasiserver.domain.helptime.entity.SignupBonus;
 import com.formasiserver.domain.survey.entity.Survey;
 import com.formasiserver.domain.user.entity.User;
 import com.formasiserver.global.exception.ApiException;
@@ -107,6 +108,17 @@ class HelpTimeReservationTest {
                 Long.class, survey.getId())).isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM time_transfer WHERE survey_id = ?",
                 Long.class, survey.getId())).isZero();
+    }
+
+    @Test
+    void expiresNewSignupBonusThirtyDaysAfterGrantEvenAtMonthEnd() {
+        Instant grantedAt = Instant.parse("2026-01-31T08:00:00Z");
+        Instant expiresAt = Instant.parse("2026-03-02T08:00:00Z");
+        SignupBonus bonus = SignupBonus.grant(User.of(UUID.randomUUID().toString()), 15, grantedAt);
+
+        assertThat(bonus.isUsableAt(expiresAt.minusNanos(1))).isTrue();
+        assertThat(bonus.isUsableAt(expiresAt)).isFalse();
+        assertThat(bonus.isDueForExpiryAt(expiresAt)).isTrue();
     }
 
     @Test

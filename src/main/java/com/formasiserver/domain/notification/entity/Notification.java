@@ -28,10 +28,12 @@ public class Notification extends BaseTimeEntity {
     @Column(nullable = false, length = 40)
     private Type type;
 
-    @Column(nullable = false)
-    private long surveyId;
+    @Nullable
+    @Column(name = "survey_id")
+    private Long surveyId;
 
-    @Column(nullable = false, length = 100)
+    @Nullable
+    @Column(length = 100)
     private String surveyTitle;
 
     @Nullable
@@ -41,6 +43,9 @@ public class Notification extends BaseTimeEntity {
     private Long reportId;
 
     @Nullable
+    private Integer daysUntilExpiry;
+
+    @Nullable
     private Instant readAt;
 
     public enum Type {
@@ -48,6 +53,7 @@ public class Notification extends BaseTimeEntity {
         SURVEY_GOAL_REACHED,
         REPORT_ACCEPTED,
         REPORT_REJECTED,
-        RESPONSE_RECLAIMED
+        RESPONSE_RECLAIMED,
+        SIGNUP_BONUS_EXPIRING
     }
 }

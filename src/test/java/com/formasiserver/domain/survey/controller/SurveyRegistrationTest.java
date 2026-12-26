@@ -19,7 +19,7 @@ import com.formasiserver.domain.survey.repository.SurveyRepository;
 import com.formasiserver.domain.survey.service.SurveyService;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -225,7 +225,7 @@ class SurveyRegistrationTest {
                 """, respondent);
         assertThat(bonus).containsEntry("granted_minutes", 10L);
         Instant granted = ((java.sql.Timestamp) bonus.get("granted_at")).toInstant();
-        Instant expiry = granted.atZone(ZoneId.of("Asia/Seoul")).plusMonths(1).toInstant();
+        Instant expiry = granted.plus(30, ChronoUnit.DAYS);
         assertThat(((java.sql.Timestamp) bonus.get("expires_at")).toInstant()).isEqualTo(expiry);
         assertThat(jdbcTemplate.queryForList("""
                 SELECT a.owner_type || ':' || t.amount || ':' || t.bonus_amount

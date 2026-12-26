@@ -20,4 +20,21 @@ public interface SignupBonusRepository extends JpaRepository<SignupBonus, Long> 
             where bonus.reclaimedAt is null and bonus.expiresAt <= :now
             """)
     List<UUID> findExpiredUserIds(@Param("now") Instant now);
+
+    @Query("""
+            select bonus.id as bonusId, bonus.user.userId as userId
+            from SignupBonus bonus
+            join TimeAccount account on account.user = bonus.user
+            where bonus.reclaimedAt is null and bonus.grantedAt <= :now
+                and bonus.expiresAt >= :fromInclusive and bonus.expiresAt < :toExclusive
+                and bonus.user.status = 'ACTIVE' and account.bonusBalance > 0
+            """)
+    List<ExpiryReminderRecipient> findExpiryReminderRecipients(Instant now, Instant fromInclusive, Instant toExclusive);
+
+    interface ExpiryReminderRecipient {
+
+        long getBonusId();
+
+        UUID getUserId();
+    }
 }

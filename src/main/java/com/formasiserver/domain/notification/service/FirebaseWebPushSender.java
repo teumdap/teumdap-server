@@ -37,6 +37,7 @@ public class FirebaseWebPushSender {
             case REPORT_ACCEPTED -> "신고가 인정되어 도움 시간을 돌려드렸어요.";
             case REPORT_REJECTED -> "신고가 반려됐어요.";
             case RESPONSE_RECLAIMED -> "설문 응답으로 받은 도움 시간이 회수됐어요.";
+            case SIGNUP_BONUS_EXPIRING -> "신규 가입 혜택으로 받은 도움 시간이 곧 사라져요.";
         };
         Message message = Message.builder()
                 .setFid(delivery.getFid())

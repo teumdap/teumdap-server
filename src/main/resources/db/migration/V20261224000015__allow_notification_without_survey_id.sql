@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS notification ALTER COLUMN survey_id DROP NOT NULL;
