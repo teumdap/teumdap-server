@@ -116,7 +116,7 @@ public interface SurveyApi {
             @Parameter(hidden = true) AuthenticatedUser principal, long surveyId, long responseId);
 
     @Operation(summary = "내 응답의 도움 시간 회수 내역 조회",
-            description = "응답자가 자신의 응답에 대해 회수 처리된 신고 내역을 조회합니다.")
+            description = "응답자가 자신의 응답에 대해 회수되었거나 회수 후 취소된 신고 내역을 조회합니다.")
     @ApiResponse(responseCode = "200", description = "회수 내역 조회 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "온보딩 전이거나 정지 또는 탈퇴한 계정")

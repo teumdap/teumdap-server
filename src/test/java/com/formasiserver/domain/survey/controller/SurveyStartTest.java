@@ -576,10 +576,23 @@ class SurveyStartTest {
                 reporter)).isEqualTo(5);
         assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?", Long.class,
                 respondent)).isEqualTo(5);
-        respondentReportDetail(reportId, respondent).andExpect(status().isNotFound());
         notifications(reporter).andExpect(jsonPath("$.data.content[*].type",
                 Matchers.contains("REPORT_ACCEPTED", "NEW_SURVEY_RESPONSE")));
-        notifications(respondent).andExpect(jsonPath("$.data.content[*].type", Matchers.contains("RESPONSE_RECLAIMED")));
+        MvcResult inbox = notifications(respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].type", Matchers.contains("RESPONSE_RECLAIMED")))
+                .andReturn();
+        long linkedReportId = JsonPath.<Number>read(inbox.getResponse().getContentAsString(),
+                "$.data.content[0].reportId").longValue();
+        MvcResult detail = respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.data.reportId").value(reportId))
+                .andExpect(jsonPath("$.data.status").value("CANCELED"))
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
+                .andReturn();
+        Map<String, Object> data = JsonPath.read(detail.getResponse().getContentAsString(), "$.data");
+        assertThat(data).containsOnlyKeys("reportId", "status", "reportedAt", "surveyTitle", "submittedAt",
+                "reclaimedMinutes", "reason", "explanation");
+        respondentReportDetail(linkedReportId, reporter).andExpect(status().isNotFound());
         mvc.perform(get(ADMIN_REPORTS).param("status", "COMPLETED").param("all", "true")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(cancelingAdmin).value()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[*].status", Matchers.hasItem("CANCELED")));
@@ -698,6 +711,7 @@ class SurveyStartTest {
                 .andExpect(jsonPath("$.data.processing.processedByNickname").value("처리운영진"))
                 .andExpect(jsonPath("$.data.processing.processedAt").isString())
                 .andExpect(jsonPath("$.data.processing.returnedToReporter").value(false));
+        respondentReportDetail(reportId, respondent).andExpect(status().isNotFound());
         decideReport(reportId, admin, body).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("REPORT_ALREADY_PROCESSED"));
         cancelReport(reportId, admin, CANCEL_FROM_OPERATOR).andExpect(status().isConflict());
@@ -1233,6 +1247,10 @@ class SurveyStartTest {
         cancelReport(reportId, admin, CANCEL_FROM_OPERATOR).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CANCELED"))
                 .andExpect(jsonPath("$.data.processing.reporterDebitedMinutes").value(0));
+        respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELED"))
+                .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
+                .andExpect(jsonPath("$.data.explanation").value("운영진 회수 설명"));
         assertThat(jdbcTemplate.queryForList("SELECT recipient_id FROM notification WHERE survey_id = ?",
                 UUID.class, surveyId)).containsExactly(respondent);
     }

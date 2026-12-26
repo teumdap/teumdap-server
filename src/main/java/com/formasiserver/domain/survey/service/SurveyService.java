@@ -546,8 +546,8 @@ public class SurveyService {
     @Transactional(readOnly = true)
     public RespondentReportDetailResponse getRespondentReportDetail(UUID userId, long reportId) {
         requireActiveUser(userId);
-        Report report = reportRepository.findByIdAndStatusAndSurveyResponse_User_UserId(
-                        reportId, Report.Status.RECLAIMED, userId)
+        Report report = reportRepository.findByIdAndStatusInAndSurveyResponse_User_UserId(
+                        reportId, List.of(Report.Status.RECLAIMED, Report.Status.CANCELED), userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         SurveyResponse response = report.getSurveyResponse();
         return new RespondentReportDetailResponse(report.getId(), report.getStatus(), report.getCreatedAt(),

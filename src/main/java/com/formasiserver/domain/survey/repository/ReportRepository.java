@@ -27,7 +27,7 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
 
     Optional<Report> findBySurveyResponse_Id(long responseId);
 
-    Optional<Report> findByIdAndStatusAndSurveyResponse_User_UserId(long id, Status status, UUID userId);
+    Optional<Report> findByIdAndStatusInAndSurveyResponse_User_UserId(long id, List<Status> statuses, UUID userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Report> findForUpdateById(long id);
