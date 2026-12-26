@@ -15,6 +15,7 @@ public record HelpTimeTransactionResponse(
                 - `SIGNUP_BONUS_GRANTED` 가입 혜택 설문 응답 확정 적립
                 - `SIGNUP_BONUS_EXPIRED` 유효기간 만료로 남은 가입 혜택 회수
                 - `SURVEY_RESPONSE_RECLAIMED` 신고 처리에 따른 응답자 시간 회수 또는 등록자 시간 반환
+                - `SURVEY_REPORT_CANCELED` 이의 제기 인정으로 인한 시간 복구 또는 차감
                 - `SURVEY_CLOSE_REFUND` 조기 마감 시 빈자리 도움 시간 반환
                 - `SURVEY_SLOT_EXPIRED_REFUND` 조기 마감 후 슬롯 만료로 도움 시간 반환
                 """, example = "SURVEY_RESPONSE_CONFIRMED") String reason,

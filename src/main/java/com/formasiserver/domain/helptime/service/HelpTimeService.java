@@ -85,10 +85,7 @@ public class HelpTimeService {
 
     @Transactional
     public void reclaimSurveyResponse(SurveyResponse response) {
-        Integer minutes = response.getPaidMinutes();
-        if (minutes == null || minutes <= 0) {
-            throw new ApiException(ErrorCode.INTERNAL_SERVER_ERROR);
-        }
+        int minutes = requirePaidMinutes(response);
 
         Survey survey = response.getSurvey();
         UUID respondentId = response.getUser().getUserId();
@@ -111,6 +108,39 @@ public class HelpTimeService {
                 TimeTransaction.of(respondent, transfer, bonus - minutes, -bonus),
                 TimeTransaction.of(reporter, transfer, minutes, 0)
         ));
+    }
+
+    @Transactional
+    public int restoreReclaimedSurveyResponse(SurveyResponse response, boolean debitReporter) {
+        int minutes = requirePaidMinutes(response);
+        Survey survey = response.getSurvey();
+        UUID respondentId = response.getUser().getUserId();
+        UUID reporterId = survey.getUser().getUserId();
+        if (debitReporter && survey.isSeedSurvey()) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        List<UUID> userIds = debitReporter ? List.of(respondentId, reporterId) : List.of(respondentId);
+        List<TimeAccount> accounts = timeAccountRepository.findUsersForUpdate(userIds, !debitReporter);
+        TimeAccount respondent = findUserAccount(accounts, respondentId);
+        TimeAccount fundingAccount = debitReporter ? findUserAccount(accounts, reporterId) : findIssuerAccount(accounts);
+        fundingAccount.reclaimSurveyMinutes(minutes);
+        respondent.earnSurveyMinutes(minutes);
+
+        TimeTransfer transfer = timeTransferRepository.save(TimeTransfer.forReportCancellation(survey.getId(), response.getId()));
+        timeTransactionRepository.saveAll(List.of(
+                TimeTransaction.of(fundingAccount, transfer, -minutes, 0),
+                TimeTransaction.of(respondent, transfer, minutes, 0)
+        ));
+        return debitReporter ? minutes : 0;
+    }
+
+    private static int requirePaidMinutes(SurveyResponse response) {
+        Integer minutes = response.getPaidMinutes();
+        if (minutes == null || minutes <= 0) {
+            throw new ApiException(ErrorCode.INTERNAL_SERVER_ERROR);
+        }
+        return minutes;
     }
 
     private int reclaimSignupBonus(TimeAccount respondent, UUID userId, int minutes, Instant now) {

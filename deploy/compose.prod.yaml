@@ -11,6 +11,13 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       TZ: Asia/Seoul
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75.0
+    volumes:
+      - type: bind
+        source: ${FIREBASE_CREDENTIALS_FILE:?FIREBASE_CREDENTIALS_FILE is required}
+        target: ${GOOGLE_APPLICATION_CREDENTIALS:?GOOGLE_APPLICATION_CREDENTIALS is required}
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

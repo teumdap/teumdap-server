@@ -1,0 +1,1 @@
+ALTER TABLE web_push_delivery ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ;

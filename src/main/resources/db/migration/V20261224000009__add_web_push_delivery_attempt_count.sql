@@ -1,0 +1,1 @@
+ALTER TABLE web_push_delivery ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;

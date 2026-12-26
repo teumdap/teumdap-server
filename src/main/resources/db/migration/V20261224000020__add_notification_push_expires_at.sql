@@ -1,0 +1,1 @@
+ALTER TABLE notification ADD COLUMN IF NOT EXISTS push_expires_at TIMESTAMPTZ;

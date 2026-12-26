@@ -4,6 +4,7 @@ import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyResponsesResponse;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
 import com.formasiserver.domain.helptime.service.HelpTimeService.TargetIncreaseFunding;
+import com.formasiserver.domain.notification.service.NotificationService;
 import com.formasiserver.domain.survey.dto.request.MySurveyResponseFilter;
 import com.formasiserver.domain.survey.dto.request.ReportSubmitRequest;
 import com.formasiserver.domain.survey.dto.request.SurveyCreateRequest;
@@ -21,6 +22,7 @@ import com.formasiserver.domain.survey.dto.response.ReceivedSurveyResponsesRespo
 import com.formasiserver.domain.survey.dto.response.ReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.ReportDetailResponse.EvidenceImage;
 import com.formasiserver.domain.survey.dto.response.ReportSubmitResponse;
+import com.formasiserver.domain.survey.dto.response.RespondentReportDetailResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyCreateResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyDetailResponse.Action;
@@ -117,6 +119,7 @@ public class SurveyService {
     private final HelpTimeService helpTimeService;
     private final SurveyScreenshotStorage screenshotStorage;
     private final ReportRepository reportRepository;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CursorSliceResponse<SurveyExploreItemResponse> explore(UUID userId, @Nullable String cursor, int size,
@@ -535,7 +538,21 @@ public class SurveyService {
                 .toList();
         return new ReportDetailResponse(report.getId(), report.getStatus(), report.getCreatedAt(),
                 surveyId, response.getSurvey().getTitle(), responseId, responseNickname(response.getUser()),
-                response.getSubmittedAt(), report.getReason(), report.getReasonOther(), report.getDetails(), evidenceImages);
+                response.getSubmittedAt(), report.getReclaimedMinutes(), report.getReporterDebitedMinutes(),
+                report.getReason(), report.getReasonOther(),
+                report.getDetails(), evidenceImages);
+    }
+
+    @Transactional(readOnly = true)
+    public RespondentReportDetailResponse getRespondentReportDetail(UUID userId, long reportId) {
+        requireActiveUser(userId);
+        Report report = reportRepository.findByIdAndStatusInAndSurveyResponse_User_UserId(
+                        reportId, List.of(Report.Status.RECLAIMED, Report.Status.CANCELED), userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        SurveyResponse response = report.getSurveyResponse();
+        return new RespondentReportDetailResponse(report.getId(), report.getStatus(), report.getCreatedAt(),
+                response.getSurvey().getTitle(), response.getSubmittedAt(), response.getPaidMinutes(),
+                report.getReason(), report.getReclaimExplanation());
     }
 
     private SurveyResponse requireReportableResponse(UUID userId, long surveyId, long responseId) {
@@ -752,8 +769,10 @@ public class SurveyService {
         }
         response.finish(now, request.objectKey(), request.perceivedDuration(), true);
         long balance = helpTimeService.payForSurveyResponse(response, now);
+        notificationService.recordNewSurveyResponse(survey, response.getId(), now);
         if (seats.status() == SurveyStatus.OPEN && seats.confirmed() + 1 == survey.getTargetCount()) {
             survey.reachGoal(now);
+            notificationService.recordSurveyGoalReached(survey, response.getId(), now);
         }
         return submissionResult(response, balance);
     }

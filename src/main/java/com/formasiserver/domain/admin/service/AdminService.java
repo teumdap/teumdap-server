@@ -1,5 +1,6 @@
 package com.formasiserver.domain.admin.service;
 
+import com.formasiserver.domain.admin.dto.request.AdminReportCancelRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportFilter;
 import com.formasiserver.domain.admin.dto.response.AdminHelpTimeSummaryResponse;
@@ -16,6 +17,7 @@ import com.formasiserver.domain.helptime.repository.TimeAccountRepository.Balanc
 import com.formasiserver.domain.helptime.repository.TimeTransactionQueryRepository.SystemMovement;
 import com.formasiserver.domain.helptime.repository.TimeTransactionRepository;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
+import com.formasiserver.domain.notification.service.NotificationService;
 import com.formasiserver.domain.survey.entity.Report;
 import com.formasiserver.domain.survey.entity.Report.Status;
 import com.formasiserver.domain.survey.entity.ReportReason;
@@ -53,7 +55,7 @@ public class AdminService {
 
     private static final Duration IMAGE_READ_TTL = Duration.ofMinutes(5);
     private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
-    private static final List<Status> COMPLETED_STATUSES = List.of(Status.RECLAIMED, Status.REJECTED);
+    private static final List<Status> COMPLETED_STATUSES = List.of(Status.RECLAIMED, Status.REJECTED, Status.CANCELED);
 
     private final ReportRepository reportRepository;
     private final SurveyTargetConditionRepository targetConditionRepository;
@@ -63,6 +65,7 @@ public class AdminService {
     private final SurveyService surveyService;
     private final TimeAccountRepository timeAccountRepository;
     private final TimeTransactionRepository timeTransactionRepository;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public AdminHelpTimeSummaryResponse getHelpTimeSummary() {
@@ -102,6 +105,7 @@ public class AdminService {
             case "SURVEY_CLOSE_REFUND" -> seedSurvey ? "시드 설문 마감으로 돌려받음" : generalSurveyRefund;
             case "SURVEY_SLOT_EXPIRED_REFUND" -> seedSurvey ? "시드 설문 슬롯 만료로 돌려받음" : generalSurveyRefund;
             case "SURVEY_RESPONSE_RECLAIMED" -> seedSurvey ? "시드 설문 응답 보상 회수" : null;
+            case "SURVEY_REPORT_CANCELED" -> "이의 제기 인정으로 도움 시간 복구";
             default -> null;
         };
     }
@@ -158,6 +162,22 @@ public class AdminService {
         } else {
             report.reject(adminId, Instant.now().truncatedTo(ChronoUnit.MICROS));
         }
+        notificationService.recordReportDecision(report);
+        return new AdminReportDecisionResponse(reportId, report.getStatus(), toProcessing(report));
+    }
+
+    @Transactional
+    public AdminReportDecisionResponse cancelReport(long reportId, UUID adminId, AdminReportCancelRequest request) {
+        Report report = reportRepository.findForUpdateById(reportId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (report.getStatus() != Status.RECLAIMED) {
+            throw new ApiException(ErrorCode.REPORT_NOT_CANCELABLE);
+        }
+
+        boolean debitReporter = request.fundingSource() == AdminReportCancelRequest.FundingSource.REPORTER_ACCOUNT;
+        int reporterDebitedMinutes = helpTimeService.restoreReclaimedSurveyResponse(report.getSurveyResponse(), debitReporter);
+        report.cancel(adminId, Instant.now().truncatedTo(ChronoUnit.MICROS), reporterDebitedMinutes);
+        notificationService.recordReportCancellation(report);
         return new AdminReportDecisionResponse(reportId, report.getStatus(), toProcessing(report));
     }
 
@@ -168,6 +188,7 @@ public class AdminService {
         Report report = Report.submit(response, ReportReason.OTHER, explanation, null, List.of());
         reclaim(report, adminId, explanation);
         reportRepository.save(report);
+        notificationService.recordReportDecision(report);
         return new AdminReportDecisionResponse(report.getId(), report.getStatus(), toProcessing(report));
     }
 
@@ -199,12 +220,13 @@ public class AdminService {
     }
 
     private Processing toProcessing(Report report) {
-        boolean reclaimed = report.getStatus() == Status.RECLAIMED;
+        Integer reclaimedMinutes = report.getReclaimedMinutes();
         UUID processedBy = report.getProcessedBy();
         String processedByNickname = processedBy == null ? null
                 : userRepository.findById(processedBy).map(User::getNickname).orElse(null);
         return new Processing(processedBy, processedByNickname, report.getProcessedAt(),
-                reclaimed ? report.getSurveyResponse().getPaidMinutes() : null, report.getReclaimExplanation(), reclaimed);
+                reclaimedMinutes, report.getReclaimExplanation(), reclaimedMinutes != null,
+                report.getCanceledBy(), report.getCanceledAt(), report.getReporterDebitedMinutes());
     }
 
     private ImageAccess signImage(String objectKey) {

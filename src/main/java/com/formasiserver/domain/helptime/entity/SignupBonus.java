@@ -12,7 +12,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -20,8 +20,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "signup_bonus")
 public class SignupBonus extends BaseTimeEntity {
-
-    private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -48,7 +46,7 @@ public class SignupBonus extends BaseTimeEntity {
         bonus.user = user;
         bonus.grantedMinutes = minutes;
         bonus.grantedAt = grantedAt;
-        bonus.expiresAt = grantedAt.atZone(KOREA_ZONE).plusMonths(1).toInstant();
+        bonus.expiresAt = grantedAt.plus(30, ChronoUnit.DAYS);
         return bonus;
     }
 
