@@ -5,6 +5,7 @@ import static com.formasiserver.domain.helptime.entity.QTimeAccount.timeAccount;
 import static com.formasiserver.domain.helptime.entity.QTimeTransaction.timeTransaction;
 import static com.formasiserver.domain.helptime.entity.QTimeTransfer.timeTransfer;
 import static com.formasiserver.domain.survey.entity.QSurvey.survey;
+import static com.formasiserver.domain.user.entity.User.WITHDRAWN_DISPLAY_NAME;
 
 import com.formasiserver.domain.helptime.dto.request.HelpTimeFilter;
 import com.formasiserver.domain.helptime.dto.response.HelpTimeTransactionResponse;
@@ -12,6 +13,7 @@ import com.formasiserver.domain.helptime.entity.QTimeAccount;
 import com.formasiserver.domain.helptime.entity.QTimeTransaction;
 import com.formasiserver.domain.survey.entity.QSurvey;
 import com.formasiserver.domain.user.entity.QUser;
+import com.formasiserver.domain.user.entity.UserStatus;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.CaseBuilder;
@@ -70,10 +72,12 @@ public class TimeTransactionQueryRepositoryImpl implements TimeTransactionQueryR
         // 가입 혜택 지급에는 시스템 원장 행이 없으므로 응답자의 입금 행을 기준으로 조회한다.
         BooleanExpression signupGrant = timeTransfer.type.eq("SIGNUP_BONUS_GRANTED")
                 .and(timeAccount.ownerType.eq("USER")).and(change.gt(0L));
+        StringExpression recipientName = historyNickname(recipient);
+        StringExpression oppositeName = historyNickname(oppositeUser);
         StringExpression counterparty = new CaseBuilder()
-                .when(signupGrant).then(recipient.nickname)
+                .when(signupGrant).then(recipientName)
                 .when(oppositeAccount.ownerType.eq("SURVEY")).then(reserveSurvey.title.prepend("보관: "))
-                .otherwise(oppositeUser.nickname);
+                .otherwise(oppositeName);
 
         JPAQuery<SystemMovement> query = queryFactory.select(Projections.constructor(SystemMovement.class,
                         timeTransaction.createdAt, timeTransfer.type, survey.surveyType, issuerUser.nickname,
@@ -105,5 +109,10 @@ public class TimeTransactionQueryRepositoryImpl implements TimeTransactionQueryR
         List<SystemMovement> rows = query.fetch();
         boolean hasNext = pageable.isPaged() && rows.size() > pageable.getPageSize();
         return new SliceImpl<>(hasNext ? rows.subList(0, pageable.getPageSize()) : rows, pageable, hasNext);
+    }
+
+    private static StringExpression historyNickname(QUser user) {
+        return new CaseBuilder().when(user.status.eq(UserStatus.WITHDRAWN))
+                .then(WITHDRAWN_DISPLAY_NAME).otherwise(user.nickname);
     }
 }

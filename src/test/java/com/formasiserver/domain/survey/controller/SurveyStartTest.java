@@ -31,6 +31,7 @@ import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage;
 import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage.SignedRead;
 import com.formasiserver.domain.survey.service.SurveyCloseRefundScheduler;
 import com.formasiserver.domain.survey.service.SurveyService;
+import com.formasiserver.domain.user.service.AccountWithdrawalService;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
 import com.jayway.jsonpath.JsonPath;
@@ -104,6 +105,8 @@ class SurveyStartTest {
     private NotificationCleanupScheduler notificationCleanupScheduler;
     @Autowired
     private SurveyService surveyService;
+    @Autowired
+    private AccountWithdrawalService withdrawalService;
     @Autowired
     private AdminService adminService;
     @Autowired
@@ -1398,9 +1401,10 @@ class SurveyStartTest {
         long confirmedSlot = startSlot(completedSurvey, withdrawing);
         submit(completedSurvey, confirmedSlot, withdrawing).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+        submitReport(completedSurvey, confirmedSlot, otherOwner, REPORT_BODY).andExpect(status().isCreated());
 
-        withdrawAndMarkAccount(withdrawing);
-        surveyService.settleSurveysOnWithdrawal(withdrawing);
+        withdrawalService.withdraw(withdrawing);
+        withdrawalService.withdraw(withdrawing);
 
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM survey WHERE id = ?", String.class, ownedSurvey))
                 .isEqualTo("CLOSED");
@@ -1423,6 +1427,18 @@ class SurveyStartTest {
                 Boolean.class, otherSlot)).isTrue();
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM survey_response WHERE id = ?",
                 String.class, confirmedSlot)).isEqualTo("CONFIRMED");
+        when(screenshotStorage.presignView(any(), eq(Duration.ofMinutes(5))))
+                .thenReturn(new SignedRead("https://example.com/evidence", Instant.now().plusSeconds(300)));
+        reportDetail(completedSurvey, confirmedSlot, otherOwner).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.nickname").value("탈퇴한 사용자"));
+        UUID admin = member("ACTIVE");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        mvc.perform(get(ADMIN_REPORTS)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.issueAccessToken(admin).value()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].surveyId").value(completedSurvey))
+                .andExpect(jsonPath("$.data.content[0].respondentNickname").value("탈퇴한 사용자"))
+                .andExpect(jsonPath("$.data.counts.all").value(1));
     }
 
     @Test
@@ -1436,7 +1452,7 @@ class SurveyStartTest {
         close(surveyId, owner).andExpect(status().isOk());
 
         List<MvcResult> results = runTogether(() -> submit(surveyId, slot, withdrawing).andReturn(), () -> {
-            withdrawAndMarkAccount(withdrawing);
+            withdrawalService.withdraw(withdrawing);
             return start(surveyId, withdrawing).andExpect(status().isForbidden()).andReturn();
         });
 
@@ -1449,13 +1465,6 @@ class SurveyStartTest {
                 .containsExactly(submitStatus == 200 ? "SURVEY_RESPONSE_CONFIRMED" : "SURVEY_SLOT_EXPIRED_REFUND");
         assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE survey_id = ?",
                 Integer.class, surveyId)).isZero();
-    }
-
-    private void withdrawAndMarkAccount(UUID userId) {
-        transactionTemplate.executeWithoutResult(transaction -> {
-            surveyService.settleSurveysOnWithdrawal(userId);
-            jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE user_id = ?", userId);
-        });
     }
 
     @Test

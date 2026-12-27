@@ -28,6 +28,10 @@ public interface WebPushRegistrationRepository extends Repository<WebPushRegistr
     void unregister(String fid, UUID userId);
 
     @Modifying
+    @Query("DELETE FROM WebPushRegistration r WHERE r.userId = :userId")
+    void unregisterAll(UUID userId);
+
+    @Modifying
     @Query("""
             UPDATE WebPushRegistration r SET r.disabledAt = :now
             WHERE r.fid = :fid AND r.userId = :userId AND r.updatedAt = :registrationUpdatedAt

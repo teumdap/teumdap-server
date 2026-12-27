@@ -838,8 +838,7 @@ public class SurveyService {
     }
 
     private static String responseNickname(User respondent) {
-        return respondent.getStatus() == UserStatus.WITHDRAWN
-                ? "탈퇴한 사용자" : Objects.requireNonNullElse(respondent.getNickname(), "사용자");
+        return Objects.requireNonNullElse(respondent.historyNickname(), "사용자");
     }
 
     private static Duration screenshotReadTtl(SurveyResponse response) {

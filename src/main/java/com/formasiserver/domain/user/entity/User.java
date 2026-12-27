@@ -24,6 +24,8 @@ import lombok.NoArgsConstructor;
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_users_kakao_id", columnNames = "kakao_id"))
 public class User extends BaseTimeEntity {
 
+    public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 사용자";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "user_id", nullable = false, updatable = false)
@@ -69,6 +71,18 @@ public class User extends BaseTimeEntity {
 
     public void changeNickname(String nickname) {
         this.nickname = nickname;
+    }
+
+    public String historyNickname() {
+        return status == UserStatus.WITHDRAWN ? WITHDRAWN_DISPLAY_NAME : nickname;
+    }
+
+    public void withdraw() {
+        kakaoId = null;
+        nickname = null;
+        birthDate = null;
+        status = UserStatus.WITHDRAWN;
+        changeNotificationEnabled(false);
     }
 
     public void changeNotificationEnabled(boolean notificationEnabled) {
