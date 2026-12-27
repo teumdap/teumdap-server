@@ -699,9 +699,8 @@ public class SurveyService {
         SurveyResponse response = findOwnResponse(surveyId, userId, now).orElse(null);
         OwnResponse ownResponse = response == null ? null : new OwnResponse(response.getId(), response.statusAt(now));
         boolean ownSurvey = survey.isOwnedBy(userId);
-        Action startAction = hasReceivedSignupBenefit(survey, userId)
-                ? Action.disabled(ActionReason.SIGNUP_BENEFIT_ALREADY_GRANTED)
-                : startAction(ownSurvey, seats.status(), matched, seats.remaining(), ownResponse);
+        Action startAction = SurveyStartActionUtils.evaluate(ownSurvey, seats, matched,
+                ownResponse == null ? null : ownResponse.status(), hasReceivedSignupBenefit(survey, userId));
         Action certificationAction = certificationAction(seats, startAction, response, ownResponse);
 
         return new SurveyDetailResponse(surveyId, survey.getTitle(), survey.getCreatedAt(), survey.getDurationMinutes(),
@@ -783,7 +782,7 @@ public class SurveyService {
         SurveyResponse response = responseRepository.findByIdAndSurvey_IdAndUser_UserId(responseId, surveyId, userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         if (response.getSubmittedAt() != null) {
-            return submissionResult(response, helpTimeService.getBalanceMinutes(userId));
+            return submissionResult(userId, response, helpTimeService.getBalanceMinutes(userId));
         }
         requireSignupBenefitEligibility(survey, userId);
         if (responseRepository.findFirstBySurvey_IdAndUser_UserIdAndStatusOrderByIdDesc(
@@ -799,7 +798,7 @@ public class SurveyService {
         boolean accepted = seats.canCertify(response, slotStatus);
         if (!accepted) {
             response.finish(now, request.objectKey(), request.perceivedDuration(), false);
-            return submissionResult(response, helpTimeService.getBalanceMinutes(userId));
+            return submissionResult(userId, response, helpTimeService.getBalanceMinutes(userId));
         }
 
         if (slotStatus == SurveyResponseStatus.EXPIRED) {
@@ -813,7 +812,7 @@ public class SurveyService {
             survey.reachGoal(now);
             notificationService.recordSurveyGoalReached(survey, response.getId(), now);
         }
-        return submissionResult(response, balance);
+        return submissionResult(userId, response, balance);
     }
 
     private Map<Long, List<StatusCount>> recruitmentCounts(Collection<Long> surveyIds, Instant now) {
@@ -877,11 +876,12 @@ public class SurveyService {
         };
     }
 
-    private static SurveySubmitResponse submissionResult(SurveyResponse response, long balance) {
+    private SurveySubmitResponse submissionResult(UUID userId, SurveyResponse response, long balance) {
         RejectionReason rejectionReason = response.getStatus() == SurveyResponseStatus.REJECTED
                 ? RejectionReason.SLOT_UNAVAILABLE : null;
+        long confirmedResponseCount = responseRepository.countByUser_UserIdAndStatus(userId, SurveyResponseStatus.CONFIRMED);
         return new SurveySubmitResponse(response.getId(), response.getStatus(), response.getSubmittedAt(),
-                response.getPaidMinutes(), balance, rejectionReason);
+                response.getPaidMinutes(), balance, rejectionReason, confirmedResponseCount);
     }
 
     private User requireActiveUser(UUID userId) {
@@ -909,26 +909,6 @@ public class SurveyService {
                 .or(() -> responseRepository.findFirstBySurvey_IdAndUser_UserIdAndStatusAndExpiresAtAfterOrderByIdDesc(
                         surveyId, userId, SurveyResponseStatus.IN_PROGRESS, now))
                 .or(() -> responseRepository.findFirstBySurvey_IdAndUser_UserIdOrderByIdDesc(surveyId, userId));
-    }
-
-    private static Action startAction(boolean ownSurvey, SurveyStatus status, boolean matched, long remaining,
-            @Nullable OwnResponse response) {
-        if (ownSurvey) {
-            return Action.disabled(ActionReason.OWN_SURVEY);
-        }
-        if (response != null && response.status() == SurveyResponseStatus.CONFIRMED) {
-            return Action.disabled(ActionReason.ALREADY_RESPONDED);
-        }
-        if (status != SurveyStatus.OPEN) {
-            return Action.disabled(ActionReason.SURVEY_CLOSED);
-        }
-        if (!matched) {
-            return Action.disabled(ActionReason.PROFILE_MISMATCH);
-        }
-        if (remaining == 0 && (response == null || response.status() != SurveyResponseStatus.IN_PROGRESS)) {
-            return Action.disabled(ActionReason.NO_SLOT_AVAILABLE);
-        }
-        return Action.available();
     }
 
     private static Action certificationAction(SurveyRecruitment seats, Action startAction,

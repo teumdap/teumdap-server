@@ -13,6 +13,7 @@ import com.formasiserver.domain.user.dto.response.NicknameAvailabilityResponse;
 import com.formasiserver.domain.user.dto.response.NotificationSettingsResponse;
 import com.formasiserver.domain.user.dto.response.OnboardingResponse;
 import com.formasiserver.domain.user.dto.response.ProfileOptionsResponse;
+import com.formasiserver.domain.user.dto.response.SignupBenefitModalDismissalResponse;
 import com.formasiserver.domain.user.dto.response.UserProfileResponse;
 import com.formasiserver.domain.user.entity.UserStatus;
 import com.formasiserver.domain.user.service.KakaoAccountService;
@@ -53,6 +54,13 @@ public class UserController implements UserApi {
     public BaseResponse<CurrentUserResponse> me(
             @AuthenticationPrincipal AuthenticatedUser principal) {
         return BaseResponse.success(userService.getCurrentUser(principal.userId()));
+    }
+
+    @Override
+    @PutMapping("/me/signup-benefit-modal/dismissal")
+    public BaseResponse<SignupBenefitModalDismissalResponse> dismissSignupBenefitModal(
+            @AuthenticationPrincipal AuthenticatedUser principal) {
+        return BaseResponse.success(userService.dismissSignupBenefitModal(principal.userId()));
     }
 
     @Override

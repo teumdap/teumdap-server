@@ -1,10 +1,12 @@
 package com.formasiserver.domain.user.service;
 
 import com.formasiserver.domain.helptime.service.HelpTimeService;
+import com.formasiserver.domain.survey.service.SignupBenefitSurveySelector;
 import com.formasiserver.domain.user.dto.request.ProfileUpdateRequest;
 import com.formasiserver.domain.user.dto.response.CurrentUserResponse;
 import com.formasiserver.domain.user.dto.response.NicknameAvailabilityResponse;
 import com.formasiserver.domain.user.dto.response.NotificationSettingsResponse;
+import com.formasiserver.domain.user.dto.response.SignupBenefitModalDismissalResponse;
 import com.formasiserver.domain.user.dto.response.UserProfileResponse;
 import com.formasiserver.domain.user.entity.ProfileChangeLog;
 import com.formasiserver.domain.user.entity.User;
@@ -23,7 +25,9 @@ import com.formasiserver.domain.user.utils.NicknameUtils;
 import com.formasiserver.domain.user.utils.ProfileOptionsValidator;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -50,6 +54,7 @@ public class UserService {
     private final UserProfilePetRepository userProfilePetRepository;
     private final ProfileChangeLogRepository profileChangeLogRepository;
     private final HelpTimeService helpTimeService;
+    private final SignupBenefitSurveySelector signupBenefitSurveySelector;
 
     public NicknameAvailabilityResponse checkNicknameAvailability(String nickname) {
         if (!NicknameUtils.isValid(nickname)) {
@@ -58,11 +63,29 @@ public class UserService {
         return new NicknameAvailabilityResponse(!userRepository.existsByNicknameIgnoringCase(nickname));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CurrentUserResponse getCurrentUser(UUID userId) {
         User user = requireCurrentUser(userId);
         long helpTimeMinutes = helpTimeService.getBalanceMinutes(userId);
-        return new CurrentUserResponse(user.getUserId(), user.getNickname(), age(user), user.getStatus(),
-                user.getRole(), helpTimeMinutes, user.isNotificationEnabled());
+        Integer age = age(user);
+        boolean signupBenefitReceived = helpTimeService.hasReceivedSignupBonus(userId);
+        Long signupBenefitSurveyId = null;
+        if (!signupBenefitReceived && user.getStatus() == UserStatus.ACTIVE) {
+            signupBenefitSurveyId = userProfileRepository.findById(userId)
+                    .map(profile -> profileResponse(user.getNickname(), age, profile))
+                    .map(profile -> signupBenefitSurveySelector.selectForUnrewardedUser(userId, profile))
+                    .orElse(null);
+        }
+        return new CurrentUserResponse(user.getUserId(), user.getNickname(), age, user.getStatus(),
+                user.getRole(), helpTimeMinutes, user.isNotificationEnabled(), signupBenefitReceived,
+                signupBenefitSurveyId, user.getSignupBenefitModalDismissedAt());
+    }
+
+    @Transactional
+    public SignupBenefitModalDismissalResponse dismissSignupBenefitModal(UUID userId) {
+        User user = requireActiveUserForUpdate(userId);
+        Instant dismissedAt = user.dismissSignupBenefitModal(Instant.now().truncatedTo(ChronoUnit.MICROS));
+        return new SignupBenefitModalDismissalResponse(dismissedAt);
     }
 
     @Transactional

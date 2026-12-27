@@ -10,6 +10,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
@@ -53,6 +54,9 @@ public class User extends BaseTimeEntity {
     @Column(nullable = false)
     private long notificationSettingsRevision;
 
+    @Column(name = "signup_benefit_modal_dismissed_at")
+    private Instant signupBenefitModalDismissedAt;
+
     public static User of(String kakaoId) {
         User user = new User();
         user.kakaoId = Objects.requireNonNull(kakaoId);
@@ -83,6 +87,13 @@ public class User extends BaseTimeEntity {
             notificationSettingsRevision++;
         }
         this.notificationEnabled = notificationEnabled;
+    }
+
+    public Instant dismissSignupBenefitModal(Instant dismissedAt) {
+        if (signupBenefitModalDismissedAt == null) {
+            signupBenefitModalDismissedAt = dismissedAt;
+        }
+        return signupBenefitModalDismissedAt;
     }
 
 }
