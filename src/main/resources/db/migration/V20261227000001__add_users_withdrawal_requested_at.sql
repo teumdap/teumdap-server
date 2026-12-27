@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_requested_at TIMESTAMP WITH TIME ZONE;

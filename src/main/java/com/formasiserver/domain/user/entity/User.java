@@ -10,7 +10,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -27,7 +29,7 @@ public class User extends BaseTimeEntity {
     @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
 
-    @Column(name = "kakao_id", nullable = false, length = 100, updatable = false)
+    @Column(name = "kakao_id", length = 100)
     private String kakaoId;
 
     @Column(name = "birth_date", nullable = true)
@@ -44,6 +46,12 @@ public class User extends BaseTimeEntity {
     @Column(name = "status", nullable = false, length = 20)
     private UserStatus status;
 
+    @Column(name = "withdrawal_requested_at")
+    private Instant withdrawalRequestedAt;
+
+    @Column(name = "kakao_unlinked_at")
+    private Instant kakaoUnlinkedAt;
+
     @Column(name = "notification_enabled", nullable = false)
     private boolean notificationEnabled;
 
@@ -52,7 +60,7 @@ public class User extends BaseTimeEntity {
 
     public static User of(String kakaoId) {
         User user = new User();
-        user.kakaoId = kakaoId;
+        user.kakaoId = Objects.requireNonNull(kakaoId);
         user.role = UserRole.USER;
         user.status = UserStatus.PENDING;
         user.notificationEnabled = true;
