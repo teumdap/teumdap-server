@@ -783,7 +783,7 @@ public class SurveyService {
         SurveyResponse response = responseRepository.findByIdAndSurvey_IdAndUser_UserId(responseId, surveyId, userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         if (response.getSubmittedAt() != null) {
-            return submissionResult(response, helpTimeService.getBalanceMinutes(userId));
+            return submissionResult(userId, response, helpTimeService.getBalanceMinutes(userId));
         }
         requireSignupBenefitEligibility(survey, userId);
         if (responseRepository.findFirstBySurvey_IdAndUser_UserIdAndStatusOrderByIdDesc(
@@ -799,7 +799,7 @@ public class SurveyService {
         boolean accepted = seats.canCertify(response, slotStatus);
         if (!accepted) {
             response.finish(now, request.objectKey(), request.perceivedDuration(), false);
-            return submissionResult(response, helpTimeService.getBalanceMinutes(userId));
+            return submissionResult(userId, response, helpTimeService.getBalanceMinutes(userId));
         }
 
         if (slotStatus == SurveyResponseStatus.EXPIRED) {
@@ -813,7 +813,7 @@ public class SurveyService {
             survey.reachGoal(now);
             notificationService.recordSurveyGoalReached(survey, response.getId(), now);
         }
-        return submissionResult(response, balance);
+        return submissionResult(userId, response, balance);
     }
 
     private Map<Long, List<StatusCount>> recruitmentCounts(Collection<Long> surveyIds, Instant now) {
@@ -877,11 +877,12 @@ public class SurveyService {
         };
     }
 
-    private static SurveySubmitResponse submissionResult(SurveyResponse response, long balance) {
+    private SurveySubmitResponse submissionResult(UUID userId, SurveyResponse response, long balance) {
         RejectionReason rejectionReason = response.getStatus() == SurveyResponseStatus.REJECTED
                 ? RejectionReason.SLOT_UNAVAILABLE : null;
+        long confirmedResponseCount = responseRepository.countByUser_UserIdAndStatus(userId, SurveyResponseStatus.CONFIRMED);
         return new SurveySubmitResponse(response.getId(), response.getStatus(), response.getSubmittedAt(),
-                response.getPaidMinutes(), balance, rejectionReason);
+                response.getPaidMinutes(), balance, rejectionReason, confirmedResponseCount);
     }
 
     private User requireActiveUser(UUID userId) {

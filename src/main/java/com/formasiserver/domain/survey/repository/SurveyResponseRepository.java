@@ -75,6 +75,8 @@ public interface SurveyResponseRepository extends JpaRepository<SurveyResponse, 
 
     long countBySurvey_IdAndCloseRefundPendingTrueAndExpiresAtLessThanEqual(long surveyId, Instant now);
 
+    long countByUser_UserIdAndStatus(UUID userId, SurveyResponseStatus status);
+
     @Modifying(flushAutomatically = true)
     @Query("""
             update SurveyResponse response set response.closeRefundPending = false

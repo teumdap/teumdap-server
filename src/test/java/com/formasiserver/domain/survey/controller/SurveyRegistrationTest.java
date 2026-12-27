@@ -336,7 +336,8 @@ class SurveyRegistrationTest {
         mvc.perform(post(SURVEYS + "/{id}/responses/{responseId}/submit", surveyId, responseId)
                         .header(HttpHeaders.AUTHORIZATION, access(respondent)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"objectKey\":\"seed-proof\",\"perceivedDuration\":\"ABOUT_THE_SAME\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.confirmedResponseCount").value(1));
 
         String list = "/api/v1/admin/seed-surveys/{id}/responses";
         mvc.perform(get(list, surveyId).header(HttpHeaders.AUTHORIZATION, access(respondent)))

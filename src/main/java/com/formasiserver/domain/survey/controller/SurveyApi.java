@@ -283,7 +283,10 @@ public interface SurveyApi {
             인증샷 키와 체감 소요 시간을 제출합니다. 응답이 확정되면 도움 시간이 바로 적립됩니다.
             모집 중에 슬롯이 만료됐다면 빈자리가 있어야 인정됩니다.
             조기 마감 후에는 마감 전에 확보했고 제출 시점에도 유효한 슬롯만 인정됩니다.
+            확정, 불인정, 같은 응답의 재제출 모두 조회 시점의 계정 전체 확정 응답 수(`confirmedResponseCount`)를 반환합니다.
             같은 응답을 다시 제출하면 기존 인증 결과와 현재 잔액을 반환합니다.
+            첫 응답 축하 모달은 `status === 'CONFIRMED' && confirmedResponseCount === 1`일 때 표시하고,
+            같은 응답의 재제출로 인한 중복 표시는 `responseId`로 방지합니다.
             """)
     @ApiResponse(responseCode = "200", description = "인증 확정(CONFIRMED) 또는 불인정(REJECTED)", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "입력값 또는 업로드한 인증 이미지가 올바르지 않습니다.")

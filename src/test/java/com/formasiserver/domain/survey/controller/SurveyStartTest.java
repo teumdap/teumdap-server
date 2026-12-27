@@ -1085,6 +1085,7 @@ class SurveyStartTest {
             assertThat(JsonPath.<String>read(body, "$.data.status")).isEqualTo("CONFIRMED");
             assertThat(JsonPath.<Integer>read(body, "$.data.paidMinutes")).isEqualTo(5);
             assertThat(JsonPath.<Integer>read(body, "$.data.balanceMinutes")).isEqualTo(5);
+            assertThat(JsonPath.<Integer>read(body, "$.data.confirmedResponseCount")).isEqualTo(1);
         }
         verify(screenshotStorage, times(1)).validateUploadedObject(surveyId, slot, OBJECT_KEY);
         assertThat(transferCount(surveyId)).isEqualTo(1);
@@ -1107,6 +1108,35 @@ class SurveyStartTest {
                 """, slot)).containsExactly(
                 Map.of("owner_type", "SURVEY", "amount", -3, "bonus_amount", -2, "balance_after", 0L),
                 Map.of("owner_type", "USER", "amount", 5, "bonus_amount", 0, "balance_after", 5L));
+    }
+
+    @Test
+    void simultaneousSubmissionsToDifferentSurveysReturnConsecutiveConfirmedCounts() throws Exception {
+        UUID owner = member("ACTIVE");
+        UUID participant = member("ACTIVE");
+        long firstSurvey = survey(owner, 1, 5);
+        long secondSurvey = survey(owner, 1, 5);
+        reserve(firstSurvey, 5, 0);
+        reserve(secondSurvey, 5, 0);
+        long firstSlot = startSlot(firstSurvey, participant);
+        long secondSlot = startSlot(secondSurvey, participant);
+
+        List<MvcResult> results = runTogether(
+                () -> submit(firstSurvey, firstSlot, participant).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.status").value("CONFIRMED")).andReturn(),
+                () -> submit(secondSurvey, secondSlot, participant).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.status").value("CONFIRMED")).andReturn());
+
+        List<Integer> counts = new ArrayList<>();
+        for (MvcResult result : results) {
+            counts.add(JsonPath.read(result.getResponse().getContentAsString(), "$.data.confirmedResponseCount"));
+        }
+        assertThat(counts).containsExactlyInAnyOrder(1, 2);
+
+        submit(firstSurvey, firstSlot, participant).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.confirmedResponseCount").value(2));
+        assertThat(transferCount(firstSurvey)).isEqualTo(1);
     }
 
     @Test
@@ -1347,6 +1377,7 @@ class SurveyStartTest {
             submit(surveyId, expiredSlot, late).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.status").value("REJECTED"))
                     .andExpect(jsonPath("$.data.paidMinutes").value(0))
+                    .andExpect(jsonPath("$.data.confirmedResponseCount").value(0))
                     .andExpect(jsonPath("$.data.rejectionReason").value("SLOT_UNAVAILABLE"));
         }
         verify(screenshotStorage, times(1)).validateUploadedObject(surveyId, expiredSlot, OBJECT_KEY);
@@ -1863,7 +1894,8 @@ class SurveyStartTest {
         start(surveyId, participant).andExpect(status().isOk()).andExpect(jsonPath("$.data.responseId").value(slot));
         assertDailyLimit(nextSurvey, participant);
         submit(surveyId, slot, participant).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.paidMinutes").value(30));
+                .andExpect(jsonPath("$.data.paidMinutes").value(30))
+                .andExpect(jsonPath("$.data.confirmedResponseCount").value(2));
         assertDailyLimit(nextSurvey, participant);
         assertThat(slotCount(nextSurvey)).isZero();
 
