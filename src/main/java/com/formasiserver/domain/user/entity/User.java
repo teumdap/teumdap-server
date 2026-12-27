@@ -10,7 +10,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
@@ -47,12 +46,6 @@ public class User extends BaseTimeEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private UserStatus status;
-
-    @Column(name = "withdrawal_requested_at")
-    private Instant withdrawalRequestedAt;
-
-    @Column(name = "kakao_unlinked_at")
-    private Instant kakaoUnlinkedAt;
 
     @Column(name = "notification_enabled", nullable = false)
     private boolean notificationEnabled;

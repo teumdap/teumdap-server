@@ -23,6 +23,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ResponseEntity;
 
 @Tag(name = "User", description = "내 정보를 확인하고 프로필을 등록하거나 수정할 때 사용합니다.")
 @SecurityRequirement(name = BEARER_AUTH)
@@ -47,6 +48,15 @@ public interface UserApi {
     @ApiResponse(responseCode = "403", description = "정지 또는 탈퇴한 계정",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = BaseResponse.class)))
     BaseResponse<CurrentUserResponse> me(@Parameter(hidden = true) AuthenticatedUser principal);
+
+    @Operation(summary = "회원 탈퇴", description = """
+            로그인한 회원의 카카오 연결을 해제하고 탈퇴를 완료합니다.
+            성공하면 Refresh 쿠키를 만료합니다. 같은 Access 토큰이 유효한 동안 이 요청을 재시도할 수 있습니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "탈퇴 완료", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "403", description = "정지 계정 또는 탈퇴할 수 없는 계정")
+    @ApiResponse(responseCode = "502", description = "카카오 연결 해제 실패. 같은 요청으로 재시도할 수 있습니다.")
+    ResponseEntity<BaseResponse<Void>> withdraw(@Parameter(hidden = true) AuthenticatedUser principal);
 
     @Operation(summary = "전체 알림 수신 설정 변경", description = """
             `notificationEnabled`가 `true`면 전체 알림을 받고, `false`면 받지 않습니다.

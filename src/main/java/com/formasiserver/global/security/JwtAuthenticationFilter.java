@@ -6,6 +6,7 @@ import com.formasiserver.domain.auth.repository.AuthTokenRedisRepository;
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
 import com.formasiserver.domain.auth.security.BearerTokenResolver;
 import com.formasiserver.domain.user.entity.User;
+import com.formasiserver.domain.user.entity.UserStatus;
 import com.formasiserver.domain.user.repository.UserRepository;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
@@ -32,6 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final SecurityErrorHandler errorHandler;
     private final RequestMatcher excludedRequests;
+    private final RequestMatcher withdrawalRequest;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -44,7 +46,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = BearerTokenResolver.resolve(request.getHeader(HttpHeaders.AUTHORIZATION));
         if (token != null) {
             try {
-                authenticate(token);
+                authenticate(token, request);
             } catch (ApiException exception) {
                 errorHandler.write(response, exception.getErrorCode());
                 return;
@@ -53,7 +55,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private void authenticate(String token) {
+    private void authenticate(String token, HttpServletRequest request) {
         VerifiedToken verified = jwtProvider.verifyAccessToken(token);
         if (tokenRepository.isAccessBlocked(verified)) {
             throw new ApiException(ErrorCode.UNAUTHORIZED);
@@ -61,11 +63,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         User user = userRepository.findById(verified.userId())
                 .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
-        AuthenticatedUser principal = switch (user.getStatus()) {
-            case SUSPENDED -> throw new ApiException(ErrorCode.ACCOUNT_SUSPENDED);
-            case WITHDRAWN -> throw new ApiException(ErrorCode.ACCOUNT_WITHDRAWN);
-            case PENDING, ACTIVE -> new AuthenticatedUser(user.getUserId(), user.getRole(), user.getStatus());
-        };
+        if (user.getStatus() == UserStatus.SUSPENDED) {
+            throw new ApiException(ErrorCode.ACCOUNT_SUSPENDED);
+        }
+        if (user.getStatus() == UserStatus.WITHDRAWN && !withdrawalRequest.matches(request)) {
+            throw new ApiException(ErrorCode.ACCOUNT_WITHDRAWN);
+        }
+        AuthenticatedUser principal = new AuthenticatedUser(user.getUserId(), user.getRole(), user.getStatus());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal, null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name()))));

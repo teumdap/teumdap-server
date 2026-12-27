@@ -1,6 +1,8 @@
 package com.formasiserver.domain.user.repository;
 
 import com.formasiserver.domain.user.entity.User;
+import com.formasiserver.domain.user.entity.UserRole;
+import com.formasiserver.domain.user.entity.UserStatus;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -21,6 +23,20 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findByUserId(UUID userId);
+
+    @Query("""
+            select u.kakaoId as kakaoId, u.role as role, u.status as status
+            from User u where u.userId = :userId
+            """)
+    Optional<KakaoWithdrawalTarget> findKakaoWithdrawalTarget(@Param("userId") UUID userId);
+
+    interface KakaoWithdrawalTarget {
+        String getKakaoId();
+
+        UserRole getRole();
+
+        UserStatus getStatus();
+    }
 
     @Modifying
     @Query("""
