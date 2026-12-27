@@ -20,6 +20,13 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
 
     @Query("""
             select s from Survey s
+            where s.surveyType = SIGNUP_BENEFIT and s.status = OPEN and s.user.userId <> :userId
+            order by s.createdAt desc, s.id desc
+            """)
+    List<Survey> findOpenSignupBenefitSurveys(@Param("userId") UUID userId);
+
+    @Query("""
+            select s from Survey s
             where s.user.userId = :ownerId and s.surveyType in (SIGNUP_BENEFIT, CIRCULATION_SEED)
                 and (:keyword = '' or locate(lower(:keyword), lower(s.title)) > 0)
             order by s.createdAt desc, s.id desc

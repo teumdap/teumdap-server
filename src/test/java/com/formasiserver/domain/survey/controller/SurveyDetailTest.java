@@ -35,6 +35,7 @@ class SurveyDetailTest {
     private static final String DETAIL = "/api/v1/surveys/{surveyId}";
     private static final String MY_SURVEYS = "/api/v1/surveys/me";
     private static final String MY_RESPONSES = "/api/v1/surveys/me/responses";
+    private static final String ME = "/api/v1/users/me";
 
     @Autowired
     private MockMvc mvc;
@@ -46,6 +47,76 @@ class SurveyDetailTest {
     private EntityManager entityManager;
     @MockitoBean
     private AuthTokenRedisRepository tokenRepository;
+
+    @Test
+    void prioritizesAnActiveSignupBenefitReservationEvenWhenTheSurveyIsFull() throws Exception {
+        UUID viewer = member("ACTIVE", "SEOUL");
+        UUID other = member("ACTIVE", null);
+        long participating = seedSurvey("SIGNUP_BENEFIT", 1);
+        long responseId = slot(participating, viewer, "IN_PROGRESS", 10);
+        jdbcTemplate.update("UPDATE survey SET created_at = now() - interval '1 day' WHERE id = ?", participating);
+        long latest = seedSurvey("SIGNUP_BENEFIT", 2);
+
+        detail(participating, viewer).andExpect(jsonPath("$.data.recruitment.remainingCount").value(0))
+                .andExpect(jsonPath("$.data.startAction.enabled").value(true));
+        myList(ME, viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signupBenefitReceived").value(false))
+                .andExpect(jsonPath("$.data.signupBenefitSurveyId").value(participating));
+
+        jdbcTemplate.update("UPDATE survey_response SET expires_at = now() WHERE id = ?", responseId);
+        slot(participating, other, "IN_PROGRESS", 10);
+        detail(participating, viewer).andExpect(jsonPath("$.data.startAction.reason").value("NO_SLOT_AVAILABLE"));
+        myList(ME, viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signupBenefitSurveyId").value(latest));
+    }
+
+    @Test
+    void choosesTheNewestEligibleSignupBenefitSurveyWithIdAsTheTieBreaker() throws Exception {
+        UUID viewer = member("ACTIVE", "SEOUL");
+        UUID other = member("ACTIVE", null);
+        long older = seedSurvey("SIGNUP_BENEFIT", 1);
+        long lowerId = seedSurvey("SIGNUP_BENEFIT", 1);
+        long higherId = seedSurvey("SIGNUP_BENEFIT", 1);
+        long mismatch = seedSurvey("SIGNUP_BENEFIT", 1);
+        condition(mismatch, "REGION", "BUSAN");
+        long closed = seedSurvey("SIGNUP_BENEFIT", 1);
+        slot(closed, viewer, "IN_PROGRESS", 10);
+        jdbcTemplate.update("UPDATE survey SET status = 'CLOSED', closed_at = now() WHERE id = ?", closed);
+        long goalReached = seedSurvey("SIGNUP_BENEFIT", 1);
+        slot(goalReached, other, "CONFIRMED", -1);
+        long alreadyResponded = seedSurvey("SIGNUP_BENEFIT", 2);
+        slot(alreadyResponded, viewer, "CONFIRMED", -1);
+        seedSurvey("CIRCULATION_SEED", 1);
+        survey(other, 1);
+        jdbcTemplate.update("UPDATE survey SET created_at = now() - interval '1 day' WHERE id = ?", older);
+
+        myList(ME, viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signupBenefitSurveyId").value(higherId));
+
+        slot(lowerId, other, "IN_PROGRESS", 10);
+        slot(higherId, other, "IN_PROGRESS", 10);
+        slot(older, other, "IN_PROGRESS", 10);
+        myList(ME, viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signupBenefitSurveyId").value(nullValue()));
+    }
+
+    @Test
+    void returnsNoSignupBenefitSurveyAfterPaymentOrBeforeOnboarding() throws Exception {
+        UUID recipient = member("ACTIVE", null);
+        UUID pending = member("PENDING", null);
+        seedSurvey("SIGNUP_BENEFIT", 1);
+        jdbcTemplate.update("""
+                INSERT INTO signup_bonus (user_id, granted_minutes, granted_at, expires_at, created_at, updated_at)
+                VALUES (?, 15, now() - interval '8 days', now() - interval '1 day', now(), now())
+                """, recipient);
+
+        myList(ME, recipient).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signupBenefitReceived").value(true))
+                .andExpect(jsonPath("$.data.signupBenefitSurveyId").value(nullValue()));
+        myList(ME, pending).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signupBenefitReceived").value(false))
+                .andExpect(jsonPath("$.data.signupBenefitSurveyId").value(nullValue()));
+    }
 
     @Test
     void exploresOpenSurveysPastFullCandidatesAndContinuesAfterTheAnchorCloses() throws Exception {
@@ -634,6 +705,17 @@ class SurveyDetailTest {
                 INSERT INTO survey_target_condition (survey_id, item, value, created_at, updated_at)
                 VALUES (?, ?, ?, now(), now())
                 """, surveyId, item, value);
+    }
+
+    private long seedSurvey(String type, int targetCount) {
+        UUID admin = member("ACTIVE", null);
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE user_id = ?", admin);
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO survey (user_id, registered_by, survey_type, title, external_url, status, target_count,
+                    duration_minutes, pay_minutes, target_description, created_at, updated_at)
+                SELECT user_id, ?, ?, '시드 설문', 'https://example.com/form', 'OPEN', ?, 5, 5, '참여자', now(), now()
+                FROM users WHERE is_bonus_issuer RETURNING id
+                """, Long.class, admin, type, targetCount);
     }
 
     private long slot(long surveyId, UUID userId, String status, int expiresInMinutes) {

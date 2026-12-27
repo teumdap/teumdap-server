@@ -1,6 +1,7 @@
 package com.formasiserver.domain.user.service;
 
 import com.formasiserver.domain.helptime.service.HelpTimeService;
+import com.formasiserver.domain.survey.service.SignupBenefitSurveySelector;
 import com.formasiserver.domain.user.dto.request.ProfileUpdateRequest;
 import com.formasiserver.domain.user.dto.response.CurrentUserResponse;
 import com.formasiserver.domain.user.dto.response.NicknameAvailabilityResponse;
@@ -50,6 +51,7 @@ public class UserService {
     private final UserProfilePetRepository userProfilePetRepository;
     private final ProfileChangeLogRepository profileChangeLogRepository;
     private final HelpTimeService helpTimeService;
+    private final SignupBenefitSurveySelector signupBenefitSurveySelector;
 
     public NicknameAvailabilityResponse checkNicknameAvailability(String nickname) {
         if (!NicknameUtils.isValid(nickname)) {
@@ -58,11 +60,22 @@ public class UserService {
         return new NicknameAvailabilityResponse(!userRepository.existsByNicknameIgnoringCase(nickname));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CurrentUserResponse getCurrentUser(UUID userId) {
         User user = requireCurrentUser(userId);
         long helpTimeMinutes = helpTimeService.getBalanceMinutes(userId);
-        return new CurrentUserResponse(user.getUserId(), user.getNickname(), age(user), user.getStatus(),
-                user.getRole(), helpTimeMinutes, user.isNotificationEnabled());
+        Integer age = age(user);
+        boolean signupBenefitReceived = helpTimeService.hasReceivedSignupBonus(userId);
+        Long signupBenefitSurveyId = null;
+        if (!signupBenefitReceived && user.getStatus() == UserStatus.ACTIVE) {
+            signupBenefitSurveyId = userProfileRepository.findById(userId)
+                    .map(profile -> profileResponse(user.getNickname(), age, profile))
+                    .map(profile -> signupBenefitSurveySelector.selectForUnrewardedUser(userId, profile))
+                    .orElse(null);
+        }
+        return new CurrentUserResponse(user.getUserId(), user.getNickname(), age, user.getStatus(),
+                user.getRole(), helpTimeMinutes, user.isNotificationEnabled(), signupBenefitReceived,
+                signupBenefitSurveyId);
     }
 
     @Transactional

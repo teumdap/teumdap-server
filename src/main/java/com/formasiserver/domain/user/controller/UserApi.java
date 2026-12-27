@@ -38,12 +38,16 @@ public interface UserApi {
             `role`이 `ADMIN`이면 관리자 화면을 표시할 수 있습니다.
             `helpTimeMinutes`는 분 단위 잔액입니다. 시간 계정이 없으면 `0`이며 잔액이 음수면 그대로 반환합니다.
             `notificationEnabled`는 전체 알림 수신 설정입니다.
+            `signupBenefitReceived`는 가입 혜택 지급 이력 여부입니다.
+            `signupBenefitSurveyId`는 참여 가능한 가입 혜택 설문 ID입니다. 유효한 참여가 있으면 해당 설문을 우선하고,
+            없으면 참여 가능한 최신 설문을 반환합니다. 이미 혜택을 받았거나 온보딩 전이거나 대상 설문이 없으면 `null`입니다.
             """)
     @ApiResponse(responseCode = "200", description = "내 정보 조회 성공",
             useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json", examples = @ExampleObject(name = "온보딩 전", value = """
                     {"success":true,"data":{"userId":"e7cc72fc-8b37-44eb-a154-051f5652a9bd","nickname":null,
-                    "age":null,"status":"PENDING","role":"USER","helpTimeMinutes":0,"notificationEnabled":true},"error":null}
+                    "age":null,"status":"PENDING","role":"USER","helpTimeMinutes":0,"notificationEnabled":true,
+                    "signupBenefitReceived":false,"signupBenefitSurveyId":null},"error":null}
                     """)))
     @ApiResponse(responseCode = "403", description = "정지 또는 탈퇴한 계정",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = BaseResponse.class)))

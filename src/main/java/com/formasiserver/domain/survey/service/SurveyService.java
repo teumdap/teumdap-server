@@ -699,9 +699,8 @@ public class SurveyService {
         SurveyResponse response = findOwnResponse(surveyId, userId, now).orElse(null);
         OwnResponse ownResponse = response == null ? null : new OwnResponse(response.getId(), response.statusAt(now));
         boolean ownSurvey = survey.isOwnedBy(userId);
-        Action startAction = hasReceivedSignupBenefit(survey, userId)
-                ? Action.disabled(ActionReason.SIGNUP_BENEFIT_ALREADY_GRANTED)
-                : startAction(ownSurvey, seats.status(), matched, seats.remaining(), ownResponse);
+        Action startAction = SurveyStartActionUtils.evaluate(ownSurvey, seats, matched,
+                ownResponse == null ? null : ownResponse.status(), hasReceivedSignupBenefit(survey, userId));
         Action certificationAction = certificationAction(seats, startAction, response, ownResponse);
 
         return new SurveyDetailResponse(surveyId, survey.getTitle(), survey.getCreatedAt(), survey.getDurationMinutes(),
@@ -910,26 +909,6 @@ public class SurveyService {
                 .or(() -> responseRepository.findFirstBySurvey_IdAndUser_UserIdAndStatusAndExpiresAtAfterOrderByIdDesc(
                         surveyId, userId, SurveyResponseStatus.IN_PROGRESS, now))
                 .or(() -> responseRepository.findFirstBySurvey_IdAndUser_UserIdOrderByIdDesc(surveyId, userId));
-    }
-
-    private static Action startAction(boolean ownSurvey, SurveyStatus status, boolean matched, long remaining,
-            @Nullable OwnResponse response) {
-        if (ownSurvey) {
-            return Action.disabled(ActionReason.OWN_SURVEY);
-        }
-        if (response != null && response.status() == SurveyResponseStatus.CONFIRMED) {
-            return Action.disabled(ActionReason.ALREADY_RESPONDED);
-        }
-        if (status != SurveyStatus.OPEN) {
-            return Action.disabled(ActionReason.SURVEY_CLOSED);
-        }
-        if (!matched) {
-            return Action.disabled(ActionReason.PROFILE_MISMATCH);
-        }
-        if (remaining == 0 && (response == null || response.status() != SurveyResponseStatus.IN_PROGRESS)) {
-            return Action.disabled(ActionReason.NO_SLOT_AVAILABLE);
-        }
-        return Action.available();
     }
 
     private static Action certificationAction(SurveyRecruitment seats, Action startAction,
