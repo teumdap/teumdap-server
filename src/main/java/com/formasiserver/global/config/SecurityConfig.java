@@ -138,7 +138,8 @@ public class SecurityConfig {
                                 "/api/v1/users/nickname-availability", "/api/v1/users/me/profile",
                                 "/api/v1/users/me/help-time").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/users/me/onboarding").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/profile").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/profile",
+                                "/api/v1/users/me/signup-benefit-modal/dismissal").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/users/me/notification-settings").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/notifications", "/api/v1/notifications/unread")
                                 .authenticated()

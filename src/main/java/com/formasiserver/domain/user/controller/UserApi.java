@@ -13,6 +13,7 @@ import com.formasiserver.domain.user.dto.response.NicknameAvailabilityResponse;
 import com.formasiserver.domain.user.dto.response.NotificationSettingsResponse;
 import com.formasiserver.domain.user.dto.response.OnboardingResponse;
 import com.formasiserver.domain.user.dto.response.ProfileOptionsResponse;
+import com.formasiserver.domain.user.dto.response.SignupBenefitModalDismissalResponse;
 import com.formasiserver.domain.user.dto.response.UserProfileResponse;
 import com.formasiserver.global.response.BaseResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,17 +42,27 @@ public interface UserApi {
             `signupBenefitReceived`는 가입 혜택 지급 이력 여부입니다.
             `signupBenefitSurveyId`는 참여 가능한 가입 혜택 설문 ID입니다. 유효한 참여가 있으면 해당 설문을 우선하고,
             없으면 참여 가능한 최신 설문을 반환합니다. 이미 혜택을 받았거나 온보딩 전이거나 대상 설문이 없으면 `null`입니다.
+            `signupBenefitModalDismissedAt`은 이 계정으로 처음 ‘나중에’를 선택한 시각입니다. 선택 전에는 `null`입니다.
             """)
     @ApiResponse(responseCode = "200", description = "내 정보 조회 성공",
             useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json", examples = @ExampleObject(name = "온보딩 전", value = """
                     {"success":true,"data":{"userId":"e7cc72fc-8b37-44eb-a154-051f5652a9bd","nickname":null,
                     "age":null,"status":"PENDING","role":"USER","helpTimeMinutes":0,"notificationEnabled":true,
-                    "signupBenefitReceived":false,"signupBenefitSurveyId":null},"error":null}
+                    "signupBenefitReceived":false,"signupBenefitSurveyId":null,"signupBenefitModalDismissedAt":null},"error":null}
                     """)))
     @ApiResponse(responseCode = "403", description = "정지 또는 탈퇴한 계정",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = BaseResponse.class)))
     BaseResponse<CurrentUserResponse> me(@Parameter(hidden = true) AuthenticatedUser principal);
+
+    @Operation(summary = "가입 혜택 모달 나중에 선택", description = """
+            로그인한 계정이 가입 혜택 모달에서 처음 ‘나중에’를 선택한 시각을 기록합니다.
+            요청 본문은 필요 없습니다. 여러 기기에서 재요청해도 처음 기록한 시각을 반환합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "최초 선택 시각", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "403", description = "온보딩 전이거나 정지 또는 탈퇴한 계정")
+    BaseResponse<SignupBenefitModalDismissalResponse> dismissSignupBenefitModal(
+            @Parameter(hidden = true) AuthenticatedUser principal);
 
     @Operation(summary = "회원 탈퇴", description = """
             로그인한 회원의 카카오 연결을 해제하고 탈퇴를 완료합니다.

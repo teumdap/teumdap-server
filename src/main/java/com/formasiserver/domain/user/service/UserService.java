@@ -6,6 +6,7 @@ import com.formasiserver.domain.user.dto.request.ProfileUpdateRequest;
 import com.formasiserver.domain.user.dto.response.CurrentUserResponse;
 import com.formasiserver.domain.user.dto.response.NicknameAvailabilityResponse;
 import com.formasiserver.domain.user.dto.response.NotificationSettingsResponse;
+import com.formasiserver.domain.user.dto.response.SignupBenefitModalDismissalResponse;
 import com.formasiserver.domain.user.dto.response.UserProfileResponse;
 import com.formasiserver.domain.user.entity.ProfileChangeLog;
 import com.formasiserver.domain.user.entity.User;
@@ -24,7 +25,9 @@ import com.formasiserver.domain.user.utils.NicknameUtils;
 import com.formasiserver.domain.user.utils.ProfileOptionsValidator;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -75,7 +78,14 @@ public class UserService {
         }
         return new CurrentUserResponse(user.getUserId(), user.getNickname(), age, user.getStatus(),
                 user.getRole(), helpTimeMinutes, user.isNotificationEnabled(), signupBenefitReceived,
-                signupBenefitSurveyId);
+                signupBenefitSurveyId, user.getSignupBenefitModalDismissedAt());
+    }
+
+    @Transactional
+    public SignupBenefitModalDismissalResponse dismissSignupBenefitModal(UUID userId) {
+        User user = requireActiveUserForUpdate(userId);
+        Instant dismissedAt = user.dismissSignupBenefitModal(Instant.now().truncatedTo(ChronoUnit.MICROS));
+        return new SignupBenefitModalDismissalResponse(dismissedAt);
     }
 
     @Transactional

@@ -3,6 +3,7 @@ package com.formasiserver.domain.user.dto.response;
 import com.formasiserver.domain.user.entity.UserRole;
 import com.formasiserver.domain.user.entity.UserStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +27,8 @@ public record CurrentUserResponse(
         @Schema(description = "가입 혜택 지급 이력 여부입니다. 혜택을 소진했거나 만료되어도 true입니다.", example = "false")
         boolean signupBenefitReceived,
         @Schema(description = "참여할 가입 혜택 설문 ID입니다. 이미 수령했거나 온보딩 전이거나 참여할 설문이 없으면 null입니다.",
-                example = "42", nullable = true) @Nullable Long signupBenefitSurveyId
+                example = "42", nullable = true) @Nullable Long signupBenefitSurveyId,
+        @Schema(description = "가입 혜택 모달에서 처음 ‘나중에’를 선택한 시각입니다. 선택 전에는 null입니다.",
+                example = "2026-12-27T03:00:00Z", nullable = true) @Nullable Instant signupBenefitModalDismissedAt
 ) {
 }
