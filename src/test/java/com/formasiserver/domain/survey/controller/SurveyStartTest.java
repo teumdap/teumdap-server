@@ -1373,6 +1373,92 @@ class SurveyStartTest {
     }
 
     @Test
+    void withdrawalClosesOwnedSurveysAndReleasesOnlyTheMembersSlots() throws Exception {
+        UUID withdrawing = member("ACTIVE");
+        createOwnerAccount(withdrawing);
+        long ownedSurvey = survey(withdrawing, 3, 5);
+        reserve(ownedSurvey, 15, 0);
+        UUID participant = member("ACTIVE");
+        long keptSlot = startSlot(ownedSurvey, participant);
+        long expiringSlot = startSlot(ownedSurvey, member("ACTIVE"));
+        OffsetDateTime keptDeadline = expiresAt(keptSlot);
+
+        UUID otherOwner = member("ACTIVE");
+        createOwnerAccount(otherOwner);
+        long openSurvey = survey(otherOwner, 1, 5);
+        long releasedOpenSlot = startSlot(openSurvey, withdrawing);
+        long closedSurvey = survey(otherOwner, 2, 5);
+        reserve(closedSurvey, 10, 0);
+        long otherSlot = startSlot(closedSurvey, member("ACTIVE"));
+        UUID respondent = member("ACTIVE");
+        long releasedClosedSlot = startSlot(closedSurvey, withdrawing);
+        close(closedSurvey, otherOwner).andExpect(status().isOk());
+        long completedSurvey = survey(otherOwner, 1, 5);
+        reserve(completedSurvey, 5, 0);
+        long confirmedSlot = startSlot(completedSurvey, withdrawing);
+        submit(completedSurvey, confirmedSlot, withdrawing).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+
+        withdrawAndMarkAccount(withdrawing);
+        surveyService.settleSurveysOnWithdrawal(withdrawing);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM survey WHERE id = ?", String.class, ownedSurvey))
+                .isEqualTo("CLOSED");
+        assertThat(expiresAt(keptSlot)).isEqualTo(keptDeadline);
+        start(ownedSurvey, respondent).andExpect(status().isConflict());
+        submit(ownedSurvey, keptSlot, participant).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+        expire(expiringSlot);
+        closeRefundScheduler.settleExpiredSlots();
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE user_id = ?",
+                Integer.class, withdrawing)).isEqualTo(15);
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT status FROM survey_response WHERE id IN (?, ?)
+                """, String.class, releasedOpenSlot, releasedClosedSlot)).containsExactly("EXPIRED", "EXPIRED");
+        start(openSurvey, respondent).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT response_id FROM time_transfer WHERE survey_id = ? AND type = 'SURVEY_SLOT_EXPIRED_REFUND'
+                """, Long.class, closedSurvey)).containsExactly(releasedClosedSlot);
+        assertThat(jdbcTemplate.queryForObject("SELECT close_refund_pending FROM survey_response WHERE id = ?",
+                Boolean.class, otherSlot)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM survey_response WHERE id = ?",
+                String.class, confirmedSlot)).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void concurrentWithdrawalAndSubmissionEitherRefundsOrPaysTheSlotOnce() throws Exception {
+        UUID owner = member("ACTIVE");
+        UUID withdrawing = member("ACTIVE");
+        createOwnerAccount(owner);
+        long surveyId = survey(owner, 1, 5);
+        reserve(surveyId, 5, 0);
+        long slot = startSlot(surveyId, withdrawing);
+        close(surveyId, owner).andExpect(status().isOk());
+
+        List<MvcResult> results = runTogether(() -> submit(surveyId, slot, withdrawing).andReturn(), () -> {
+            withdrawAndMarkAccount(withdrawing);
+            return start(surveyId, withdrawing).andExpect(status().isForbidden()).andReturn();
+        });
+
+        int submitStatus = results.getFirst().getResponse().getStatus();
+        assertThat(submitStatus).isIn(200, 403);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM survey_response WHERE id = ?",
+                String.class, slot)).isEqualTo(submitStatus == 200 ? "CONFIRMED" : "EXPIRED");
+        assertThat(jdbcTemplate.queryForList("SELECT type FROM time_transfer WHERE response_id = ?",
+                String.class, slot))
+                .containsExactly(submitStatus == 200 ? "SURVEY_RESPONSE_CONFIRMED" : "SURVEY_SLOT_EXPIRED_REFUND");
+        assertThat(jdbcTemplate.queryForObject("SELECT balance FROM time_account WHERE survey_id = ?",
+                Integer.class, surveyId)).isZero();
+    }
+
+    private void withdrawAndMarkAccount(UUID userId) {
+        transactionTemplate.executeWithoutResult(transaction -> {
+            surveyService.settleSurveysOnWithdrawal(userId);
+            jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE user_id = ?", userId);
+        });
+    }
+
+    @Test
     void closesOnlyTheOwnersSurveyAndSettlesEachHeldSlotOnce() throws Exception {
         UUID owner = member("ACTIVE");
         UUID accepted = member("ACTIVE");

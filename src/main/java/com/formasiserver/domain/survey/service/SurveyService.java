@@ -314,13 +314,50 @@ public class SurveyService {
         return closeEarly(survey, adminId);
     }
 
-    private SurveyCloseResponse closeEarly(Survey survey, @Nullable UUID adminId) {
-        long surveyId = survey.getId();
+    // 탈퇴 상태 변경과 같은 트랜잭션에서 실행해 새 슬롯 생성과 제출을 막는다.
+    @Transactional
+    public void settleSurveysOnWithdrawal(UUID userId) {
+        userRepository.findByUserId(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+        List<Survey> surveys = surveyRepository.findForUpdateOnWithdrawal(userId, Instant.now());
+        if (surveys.isEmpty()) {
+            return;
+        }
+
+        // 대상 설문을 모두 잠근 뒤 반환 계정도 공통 순서로 잠근다.
+        helpTimeService.lockSurveyRefundAccounts(surveys.stream()
+                .map(survey -> survey.getUser().getUserId()).distinct().toList());
         Instant now = Instant.now();
-        SurveyRecruitment seats = SurveyRecruitment.from(survey, responseRepository.countRecruitmentByStatus(surveyId, now));
+        for (Survey survey : surveys) {
+            if (survey.isOwnedBy(userId)) {
+                SurveyRecruitment seats = SurveyRecruitment.from(survey,
+                        responseRepository.countRecruitmentByStatus(survey.getId(), now));
+                if (seats.status() == SurveyStatus.OPEN) {
+                    closeEarly(survey, null, seats, now);
+                }
+            } else {
+                for (SurveyResponse response : responseRepository.findSlotsToReleaseOnWithdrawal(
+                        survey.getId(), userId, now)) {
+                    if (response.isCloseRefundPending()) {
+                        settleCloseRefund(survey, response, now);
+                    }
+                    response.release();
+                }
+            }
+        }
+    }
+
+    private SurveyCloseResponse closeEarly(Survey survey, @Nullable UUID adminId) {
+        Instant now = Instant.now();
+        SurveyRecruitment seats = SurveyRecruitment.from(survey,
+                responseRepository.countRecruitmentByStatus(survey.getId(), now));
         if (seats.status() != SurveyStatus.OPEN) {
             throw new ApiException(ErrorCode.SURVEY_CLOSED);
         }
+        return closeEarly(survey, adminId, seats, now);
+    }
+
+    private SurveyCloseResponse closeEarly(Survey survey, @Nullable UUID adminId, SurveyRecruitment seats, Instant now) {
+        long surveyId = survey.getId();
         if (seats.inProgress() > 0) {
             responseRepository.retainActiveSlotsOnClose(surveyId, now);
         }
@@ -366,7 +403,7 @@ public class SurveyService {
 
     @Transactional
     public SurveyTargetIncreaseResponse increaseTarget(UUID userId, long surveyId, SurveyTargetIncreaseRequest request) {
-        requireActiveUser(userId);
+        requireActiveUserForUpdate(userId);
         Survey survey = surveyRepository.findForUpdateByIdAndUser_UserId(surveyId, userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         Instant now = Instant.now();
@@ -393,9 +430,13 @@ public class SurveyService {
 
     private void settleExpiredCloseRefunds(Survey survey, Instant now) {
         for (SurveyResponse response : responseRepository.findExpiredCloseRefunds(survey.getId(), now)) {
-            helpTimeService.refundSurveyReserve(survey, response.getId(), survey.getPayMinutes(), now);
-            response.settleCloseRefund();
+            settleCloseRefund(survey, response, now);
         }
+    }
+
+    private void settleCloseRefund(Survey survey, SurveyResponse response, Instant now) {
+        helpTimeService.refundSurveyReserve(survey, response.getId(), survey.getPayMinutes(), now);
+        response.settleCloseRefund();
     }
 
     private static int calculateIncreasedTarget(Survey survey, int additionalCount) {
@@ -597,7 +638,7 @@ public class SurveyService {
 
     @Transactional
     public SurveyCreateResponse register(UUID userId, SurveyCreateRequest request) {
-        return register(Survey.builder().user(requireActiveUser(userId)).surveyType(SurveyType.GENERAL), request);
+        return register(Survey.builder().user(requireActiveUserForUpdate(userId)).surveyType(SurveyType.GENERAL), request);
     }
 
     @Transactional
@@ -671,8 +712,7 @@ public class SurveyService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public SurveyStartResponse start(UUID userId, long surveyId) {
-        User user = userRepository.findByUserId(userId)
-                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+        User user = requireActiveUserForUpdate(userId);
         UserProfileResponse profile = userService.getMyProfile(userId);
         Survey survey = surveyRepository.findForUpdateById(surveyId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
@@ -737,8 +777,7 @@ public class SurveyService {
 
     @Transactional
     public SurveySubmitResponse submit(UUID userId, long surveyId, long responseId, SurveySubmitRequest request) {
-        validateActiveUser(userRepository.findByUserId(userId)
-                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED)));
+        requireActiveUserForUpdate(userId);
         Survey survey = surveyRepository.findForUpdateById(surveyId)
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         SurveyResponse response = responseRepository.findByIdAndSurvey_IdAndUser_UserId(responseId, surveyId, userId)
@@ -848,6 +887,11 @@ public class SurveyService {
 
     private User requireActiveUser(UUID userId) {
         return validateActiveUser(userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED)));
+    }
+
+    private User requireActiveUserForUpdate(UUID userId) {
+        return validateActiveUser(userRepository.findByUserId(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED)));
     }
 

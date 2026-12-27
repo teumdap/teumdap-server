@@ -176,6 +176,10 @@ public class HelpTimeService {
         ));
     }
 
+    public void lockSurveyRefundAccounts(List<UUID> ownerIds) {
+        timeAccountRepository.findUsersForUpdate(ownerIds, true);
+    }
+
     public int refundSurveyReserve(Survey survey, @Nullable Long responseId, int minutes, Instant now) {
         TimeAccount reserve = timeAccountRepository.findForUpdateBySurvey_Id(survey.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.INTERNAL_SERVER_ERROR));
