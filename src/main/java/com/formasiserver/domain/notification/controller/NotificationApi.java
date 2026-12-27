@@ -16,7 +16,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 
-@Tag(name = "알림")
+@Tag(name = "Notification")
 @SecurityRequirement(name = BEARER_AUTH)
 @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
 public interface NotificationApi {
