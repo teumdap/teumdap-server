@@ -65,6 +65,8 @@ public class SecurityConfig {
     private static final String LOGOUT_PATH = "/api/v1/auth/logout";
     private static final RequestMatcher WITHDRAWAL_REQUEST =
             PathPatternRequestMatcher.pathPattern(HttpMethod.DELETE, "/api/v1/users/me");
+    private static final RequestMatcher KAKAO_UNLINK_WEBHOOK =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/kakao/unlink");
     private static final String KAKAO_LOGIN_BASE = "/api/v1/auth/login";
     private static final String KAKAO_CALLBACK_PATH = "/login/oauth2/code/kakao";
     private static final RequestMatcher KAKAO_REQUESTS = new OrRequestMatcher(
@@ -106,7 +108,8 @@ public class SecurityConfig {
                 PathPatternRequestMatcher.pathPattern(HttpMethod.POST, REFRESH_PATH),
                 PathPatternRequestMatcher.pathPattern(HttpMethod.POST, LOGOUT_PATH));
         RequestMatcher excludedFromJwt = new OrRequestMatcher(
-                new NegatedRequestMatcher(PathPatternRequestMatcher.pathPattern(API_PATH)), cookieRequests);
+                new NegatedRequestMatcher(PathPatternRequestMatcher.pathPattern(API_PATH)),
+                cookieRequests, KAKAO_UNLINK_WEBHOOK);
         JwtAuthenticationFilter jwtFilter = new JwtAuthenticationFilter(
                 jwtProvider, tokenRepository, userRepository, errorHandler, excludedFromJwt, WITHDRAWAL_REQUEST);
 
@@ -128,7 +131,7 @@ public class SecurityConfig {
                         .requestMatchers("/api-docs", "/api-docs/**", "/swagger-ui/**", "/v3/api-docs",
                                 "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .requestMatchers(cookieRequests).permitAll()
+                        .requestMatchers(cookieRequests, KAKAO_UNLINK_WEBHOOK).permitAll()
                         .requestMatchers(WITHDRAWAL_REQUEST).authenticated()
                         .requestMatchers("/api/v1/admin/**").hasRole(UserRole.ADMIN.name())
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me", "/api/v1/users/profile-options",

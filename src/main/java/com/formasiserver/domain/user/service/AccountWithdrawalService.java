@@ -33,10 +33,20 @@ public class AccountWithdrawalService {
     public void withdraw(UUID userId) {
         User user = userRepository.findByUserId(userId)
                 .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+        withdraw(user);
+    }
+
+    @Transactional
+    public void withdrawByKakaoId(String kakaoId) {
+        userRepository.findByKakaoIdForUpdate(kakaoId).ifPresent(this::withdraw);
+    }
+
+    private void withdraw(User user) {
         if (user.getRole() == UserRole.BONUS_ISSUER) {
             throw new ApiException(ErrorCode.FORBIDDEN);
         }
         if (user.getStatus() != UserStatus.WITHDRAWN) {
+            UUID userId = user.getUserId();
             surveyService.settleSurveysOnWithdrawal(userId);
             fieldRepository.deleteByUserId(userId);
             petRepository.deleteByUserId(userId);
