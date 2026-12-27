@@ -70,4 +70,18 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Survey> findForUpdateByIdAndUser_UserId(long id, UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Survey s
+            where (s.user.userId = :userId and s.status = OPEN)
+                or exists (
+                    select 1 from SurveyResponse r
+                    where r.survey = s and r.user.userId = :userId
+                        and r.status = IN_PROGRESS and r.submittedAt is null
+                        and (r.expiresAt > :now or r.closeRefundPending = true)
+                )
+            order by s.id
+            """)
+    List<Survey> findForUpdateOnWithdrawal(@Param("userId") UUID userId, @Param("now") Instant now);
 }

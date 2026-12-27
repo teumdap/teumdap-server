@@ -1,6 +1,7 @@
 package com.formasiserver.domain.admin.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -157,6 +158,16 @@ class AdminHelpTimeTransactionTest {
                 WHERE transfer.type = 'SIGNUP_BONUS_GRANTED'
                 ORDER BY entry.id
                 """, String.class)).isEqualTo(List.of("SURVEY", "USER"));
+
+        respondent.withdraw();
+        entityManager.flush();
+        mvc.perform(get(TRANSACTIONS_URL).with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[?(@.from == '탈퇴한 사용자')]", hasSize(2)))
+                .andExpect(jsonPath("$.data.content[?(@.to == '탈퇴한 사용자')]", hasSize(1)));
+        mvc.perform(get(TRANSACTIONS_URL).with(user("admin").roles("ADMIN")).param("keyword", "혜택응답자"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content").isEmpty());
     }
 
     @Test

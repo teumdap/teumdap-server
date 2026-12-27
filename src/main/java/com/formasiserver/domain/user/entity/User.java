@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -22,12 +23,14 @@ import lombok.NoArgsConstructor;
 @Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_users_kakao_id", columnNames = "kakao_id"))
 public class User extends BaseTimeEntity {
 
+    public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 사용자";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
 
-    @Column(name = "kakao_id", nullable = false, length = 100, updatable = false)
+    @Column(name = "kakao_id", length = 100)
     private String kakaoId;
 
     @Column(name = "birth_date", nullable = true)
@@ -52,7 +55,7 @@ public class User extends BaseTimeEntity {
 
     public static User of(String kakaoId) {
         User user = new User();
-        user.kakaoId = kakaoId;
+        user.kakaoId = Objects.requireNonNull(kakaoId);
         user.role = UserRole.USER;
         user.status = UserStatus.PENDING;
         user.notificationEnabled = true;
@@ -61,6 +64,18 @@ public class User extends BaseTimeEntity {
 
     public void changeNickname(String nickname) {
         this.nickname = nickname;
+    }
+
+    public String historyNickname() {
+        return status == UserStatus.WITHDRAWN ? WITHDRAWN_DISPLAY_NAME : nickname;
+    }
+
+    public void withdraw() {
+        kakaoId = null;
+        nickname = null;
+        birthDate = null;
+        status = UserStatus.WITHDRAWN;
+        changeNotificationEnabled(false);
     }
 
     public void changeNotificationEnabled(boolean notificationEnabled) {

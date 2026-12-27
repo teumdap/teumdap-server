@@ -5,7 +5,8 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("auth")
-public record AuthProperties(List<String> allowedOrigins, URI loginRedirectUrl) {
+public record AuthProperties(List<String> allowedOrigins, URI loginRedirectUrl, String kakaoAdminKey, String kakaoAppId,
+        URI kakaoUnlinkUrl) {
 
     public AuthProperties {
         allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
@@ -28,5 +29,10 @@ public record AuthProperties(List<String> allowedOrigins, URI loginRedirectUrl) 
                 || loginRedirectUrl.getPort() > 65535) {
             throw new IllegalArgumentException("AUTH_LOGIN_REDIRECT_URL must be an absolute HTTP(S) URL");
         }
+    }
+
+    @Override
+    public String toString() {
+        return "AuthProperties[allowedOrigins=%s, loginRedirectUrl=%s]".formatted(allowedOrigins, loginRedirectUrl);
     }
 }

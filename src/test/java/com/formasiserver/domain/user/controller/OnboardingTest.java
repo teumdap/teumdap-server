@@ -9,10 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.formasiserver.domain.auth.jwt.JwtProvider;
+import com.formasiserver.domain.auth.repository.AuthTokenRedisRepository;
+import com.formasiserver.domain.auth.security.RefreshTokenCookieFactory;
 import com.formasiserver.domain.user.entity.User;
 import com.formasiserver.domain.user.entity.UserRole;
 import com.formasiserver.domain.user.entity.UserStatus;
 import com.formasiserver.domain.user.repository.UserRepository;
+import com.formasiserver.domain.user.service.AccountWithdrawalService;
+import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -35,8 +39,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest
+@SpringBootTest(properties = "AUTH_ALLOWED_ORIGINS=https://form.example")
 @AutoConfigureMockMvc
 class OnboardingTest {
 
@@ -54,6 +59,12 @@ class OnboardingTest {
     private UserRepository userRepository;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private AccountWithdrawalService withdrawalService;
+    @Autowired
+    private AuthTokenRedisRepository tokens;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @AfterEach
     void removeTestUsers() {
@@ -63,6 +74,65 @@ class OnboardingTest {
             jdbcTemplate.update("DELETE FROM user_profile_fields WHERE user_id = ?", userId);
             jdbcTemplate.update("DELETE FROM user_profile WHERE user_id = ?", userId);
             userRepository.deleteById(userId);
+        }
+    }
+
+    @Test
+    void withdrawalDeletesPersonalDataAndBlocksExistingTokensAfterCommit() throws Exception {
+        UUID userId = newMember();
+        String kakaoId = userRepository.findById(userId).orElseThrow().getKakaoId();
+        String access = access(userId);
+        String nickname = nickname();
+        mvc.perform(onboarding(access, requiredProfile(nickname)
+                        .replace("\"fields\":", "\"petExperience\":\"CURRENT\",\"pets\":[\"DOG\"],\"fields\":")))
+                .andExpect(status().isOk());
+        mvc.perform(profileUpdate(access, """
+                {"nickname":"%s","gender":"FEMALE","occupation":"EMPLOYEE","fields":["LAW"],
+                 "petExperience":"CURRENT","pets":["DOG"]}
+                """.formatted(nickname)))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/v1/notifications/push-registrations").header(HttpHeaders.AUTHORIZATION, access)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fid\":\"cAbcdefghijklmnopqrstu\"}"))
+                .andExpect(status().isOk());
+
+        var refresh = jwtProvider.issueRefreshToken(userId);
+        var verifiedRefresh = jwtProvider.verifyRefreshToken(refresh.value());
+        tokens.saveRefresh(userId, refresh);
+        try {
+            transactionTemplate.executeWithoutResult(status -> {
+                withdrawalService.withdraw(userId);
+                status.setRollbackOnly();
+            });
+            assertThat(tokens.isCurrentRefresh(verifiedRefresh, refresh.value())).isTrue();
+            assertThat(countRows("web_push_registration", userId)).isOne();
+            assertThat(countRows("profile_change_log", userId)).isOne();
+            assertThat(userRepository.findById(userId).orElseThrow().getStatus()).isEqualTo(UserStatus.ACTIVE);
+
+            withdrawalService.withdraw(userId);
+            withdrawalService.withdraw(userId);
+
+            User withdrawn = userRepository.findById(userId).orElseThrow();
+            assertThat(withdrawn.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
+            assertThat(withdrawn.getKakaoId()).isNull();
+            assertThat(withdrawn.getNickname()).isNull();
+            assertThat(withdrawn.getBirthDate()).isNull();
+            assertThat(withdrawn.isNotificationEnabled()).isFalse();
+            assertThat(userRepository.findByKakaoId(kakaoId)).isEmpty();
+            for (String table : List.of("user_profile", "user_profile_fields", "user_profile_pets",
+                    "profile_change_log", "web_push_registration")) {
+                assertThat(countRows(table, userId)).as(table).isZero();
+            }
+            assertThat(tokens.isCurrentRefresh(verifiedRefresh, refresh.value())).isTrue();
+            mvc.perform(get(ME).header(HttpHeaders.AUTHORIZATION, access))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("ACCOUNT_WITHDRAWN"));
+            mvc.perform(post("/api/v1/auth/refresh").header(HttpHeaders.ORIGIN, "https://form.example")
+                            .cookie(new Cookie(RefreshTokenCookieFactory.NAME, refresh.value())))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("ACCOUNT_WITHDRAWN"));
+        } finally {
+            tokens.revokeRefresh(userId, refresh.value());
         }
     }
 

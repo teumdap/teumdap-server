@@ -1,6 +1,7 @@
 package com.formasiserver.domain.user.controller;
 
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
+import com.formasiserver.domain.auth.security.RefreshTokenCookieFactory;
 import com.formasiserver.domain.helptime.dto.request.HelpTimeFilter;
 import com.formasiserver.domain.helptime.dto.response.HelpTimeHistoryResponse;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
@@ -14,6 +15,7 @@ import com.formasiserver.domain.user.dto.response.OnboardingResponse;
 import com.formasiserver.domain.user.dto.response.ProfileOptionsResponse;
 import com.formasiserver.domain.user.dto.response.UserProfileResponse;
 import com.formasiserver.domain.user.entity.UserStatus;
+import com.formasiserver.domain.user.service.KakaoAccountService;
 import com.formasiserver.domain.user.service.OnboardingService;
 import com.formasiserver.domain.user.service.UserService;
 import com.formasiserver.global.exception.ApiException;
@@ -21,7 +23,11 @@ import com.formasiserver.global.exception.ErrorCode;
 import com.formasiserver.global.response.BaseResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,12 +45,24 @@ public class UserController implements UserApi {
     private final UserService userService;
     private final OnboardingService onboardingService;
     private final HelpTimeService helpTimeService;
+    private final KakaoAccountService kakaoAccountService;
+    private final RefreshTokenCookieFactory refreshTokenCookieFactory;
 
     @Override
     @GetMapping("/me")
     public BaseResponse<CurrentUserResponse> me(
             @AuthenticationPrincipal AuthenticatedUser principal) {
         return BaseResponse.success(userService.getCurrentUser(principal.userId()));
+    }
+
+    @Override
+    @DeleteMapping("/me")
+    public ResponseEntity<BaseResponse<Void>> withdraw(@AuthenticationPrincipal AuthenticatedUser principal) {
+        kakaoAccountService.withdraw(principal.userId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookieFactory.clear().toString())
+                .body(BaseResponse.success(null));
     }
 
     @Override

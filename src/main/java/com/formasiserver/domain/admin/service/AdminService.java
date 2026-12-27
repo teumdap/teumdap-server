@@ -216,14 +216,14 @@ public class AdminService {
         SurveyResponse response = report.getSurveyResponse();
         Survey survey = response.getSurvey();
         return new Item(report.getId(), report.getCreatedAt(), report.getStatus(), survey.getId(), survey.getTitle(),
-                survey.getUser().getNickname(), response.getUser().getNickname(), report.getReason());
+                survey.getUser().historyNickname(), response.getUser().historyNickname(), report.getReason());
     }
 
     private Processing toProcessing(Report report) {
         Integer reclaimedMinutes = report.getReclaimedMinutes();
         UUID processedBy = report.getProcessedBy();
         String processedByNickname = processedBy == null ? null
-                : userRepository.findById(processedBy).map(User::getNickname).orElse(null);
+                : userRepository.findById(processedBy).map(User::historyNickname).orElse(null);
         return new Processing(processedBy, processedByNickname, report.getProcessedAt(),
                 reclaimedMinutes, report.getReclaimExplanation(), reclaimedMinutes != null,
                 report.getCanceledBy(), report.getCanceledAt(), report.getReporterDebitedMinutes());

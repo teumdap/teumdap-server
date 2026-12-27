@@ -38,6 +38,7 @@ public enum ErrorCode {
     BIRTH_DATE_UNAVAILABLE(HttpStatus.BAD_REQUEST, "BIRTH_DATE_UNAVAILABLE", "유효한 생년월일을 입력해주세요."),
     UNDER_MINIMUM_AGE(HttpStatus.FORBIDDEN, "UNDER_MINIMUM_AGE", "만 14세 이상만 이용할 수 있습니다."),
     KAKAO_AUTH_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "KAKAO_AUTH_UNAVAILABLE", "카카오 로그인에 연결할 수 없습니다."),
+    KAKAO_UNLINK_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "KAKAO_UNLINK_UNAVAILABLE", "카카오 연결을 끊지 못했어요. 잠시 후 다시 시도해 주세요."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "인증이 필요합니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "FORBIDDEN", "접근 권한이 없습니다."),
     ACCOUNT_SUSPENDED(HttpStatus.FORBIDDEN, "ACCOUNT_SUSPENDED", "정지된 계정입니다."),

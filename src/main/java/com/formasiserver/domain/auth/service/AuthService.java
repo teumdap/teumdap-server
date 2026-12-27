@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -28,16 +29,21 @@ public class AuthService {
     private final UserRepository userRepository;
     private final BirthDateValidator birthDateValidator;
     private final WebPushRegistrationService pushRegistrationService;
+    private final TransactionTemplate transactionTemplate;
 
     public IssuedToken loginWithKakao(KakaoOAuth2User kakaoUser) {
         String kakaoId = kakaoUser.getName();
         User user = userRepository.findByKakaoId(kakaoId).orElseGet(() -> registerKakaoUser(kakaoId));
-        requireAllowedStatus(user);
-        validateStoredBirthDate(user);
+        return transactionTemplate.execute(status -> {
+            User lockedUser = userRepository.findByUserId(user.getUserId())
+                    .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
+            requireAllowedStatus(lockedUser);
+            validateStoredBirthDate(lockedUser);
 
-        IssuedToken refresh = jwtProvider.issueRefreshToken(user.getUserId());
-        tokenRepository.saveRefresh(user.getUserId(), refresh);
-        return refresh;
+            IssuedToken refresh = jwtProvider.issueRefreshToken(lockedUser.getUserId());
+            tokenRepository.saveRefresh(lockedUser.getUserId(), refresh);
+            return refresh;
+        });
     }
 
     public RefreshedTokens refresh(@Nullable String refreshToken) {
