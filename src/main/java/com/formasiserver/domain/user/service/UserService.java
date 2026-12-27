@@ -62,7 +62,7 @@ public class UserService {
         User user = requireCurrentUser(userId);
         long helpTimeMinutes = helpTimeService.getBalanceMinutes(userId);
         return new CurrentUserResponse(user.getUserId(), user.getNickname(), age(user), user.getStatus(),
-                helpTimeMinutes, user.isNotificationEnabled());
+                user.getRole(), helpTimeMinutes, user.isNotificationEnabled());
     }
 
     @Transactional

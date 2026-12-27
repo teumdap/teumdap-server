@@ -187,14 +187,28 @@ class ApiSecurityTest {
     void adminRouteUsesTheCurrentRoleWithTheSameAccessToken() throws Exception {
         member(UserStatus.ACTIVE, UserRole.ADMIN);
         String access = access();
+        mvc.perform(get(ME).header(HttpHeaders.AUTHORIZATION, access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("ADMIN"));
         mvc.perform(get(ADMIN_PROBE).header(HttpHeaders.AUTHORIZATION, access))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(USER_ID.toString()))
                 .andExpect(jsonPath("$.role").value("ADMIN"));
 
         member(UserStatus.ACTIVE, UserRole.USER);
+        mvc.perform(get(ME).header(HttpHeaders.AUTHORIZATION, access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("USER"));
         mvc.perform(get(ADMIN_PROBE).header(HttpHeaders.AUTHORIZATION, access))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void documentsTheCurrentUserRoleAndNotificationTag() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.CurrentUserResponse.properties.role.type").value("string"))
+                .andExpect(jsonPath("$.paths['/api/v1/notifications'].get.tags[0]").value("Notification"));
     }
 
     @Test
