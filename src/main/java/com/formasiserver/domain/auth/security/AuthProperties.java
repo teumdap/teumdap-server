@@ -5,7 +5,8 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("auth")
-public record AuthProperties(List<String> allowedOrigins, URI loginRedirectUrl, String kakaoAdminKey, String kakaoAppId) {
+public record AuthProperties(List<String> allowedOrigins, URI loginRedirectUrl, String kakaoAdminKey, String kakaoAppId,
+        URI kakaoUnlinkUrl) {
 
     public AuthProperties {
         allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);

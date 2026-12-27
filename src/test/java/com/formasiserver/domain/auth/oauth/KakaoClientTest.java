@@ -12,6 +12,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -23,14 +24,15 @@ import org.springframework.web.client.RestClient;
 
 class KakaoClientTest {
 
+    private static final URI UNLINK_URL = URI.create("https://kakao.example/v1/user/unlink");
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     private final String adminKey = UUID.randomUUID().toString();
-    private final KakaoClient client = new KakaoClient(builder.build(), adminKey);
+    private final KakaoClient client = new KakaoClient(builder.build(), adminKey, UNLINK_URL);
 
     @Test
     void sendsKakaoIdWithTheAdminKeyAsFormData() {
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+        server.expect(requestTo(UNLINK_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "KakaoAK " + adminKey))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
@@ -44,9 +46,9 @@ class KakaoClientTest {
 
     @Test
     void acceptsNotRegisteredUserAfterAnAmbiguousTimeout() {
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+        server.expect(requestTo(UNLINK_URL))
                 .andRespond(withException(new SocketTimeoutException()));
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+        server.expect(requestTo(UNLINK_URL))
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
                         .body("{\"code\":-101}"));
 
@@ -58,19 +60,19 @@ class KakaoClientTest {
 
     @Test
     void rejectsUnexpectedKakaoResponses() {
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+        server.expect(requestTo(UNLINK_URL))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_JSON)
                         .body("{\"code\":-101}"));
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+        server.expect(requestTo(UNLINK_URL))
                 .andRespond(withSuccess("{\"id\":456}", MediaType.APPLICATION_JSON));
-        server.expect(requestTo("https://kapi.kakao.com/v1/user/unlink"))
+        server.expect(requestTo(UNLINK_URL))
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
                         .body("invalid JSON"));
 
         assertUnavailable(() -> client.unlink("123"));
         assertUnavailable(() -> client.unlink("123"));
         assertUnavailable(() -> client.unlink("123"));
-        assertUnavailable(() -> new KakaoClient(builder.build(), "").unlink("123"));
+        assertUnavailable(() -> new KakaoClient(builder.build(), "", UNLINK_URL).unlink("123"));
 
         server.verify();
     }

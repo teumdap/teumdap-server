@@ -3,6 +3,7 @@ package com.formasiserver.domain.auth.oauth;
 import com.formasiserver.domain.auth.security.AuthProperties;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
+import java.net.URI;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -16,20 +17,22 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class KakaoClient {
 
-    private static final String UNLINK_URL = "https://kapi.kakao.com/v1/user/unlink";
     private static final int NOT_REGISTERED_USER = -101;
 
     private final RestClient client;
     private final String adminKey;
+    private final URI unlinkUrl;
 
     @Autowired
     public KakaoClient(JdkClientHttpRequestFactory kakaoRequestFactory, AuthProperties authProperties) {
-        this(RestClient.builder().requestFactory(kakaoRequestFactory).build(), authProperties.kakaoAdminKey());
+        this(RestClient.builder().requestFactory(kakaoRequestFactory).build(),
+                authProperties.kakaoAdminKey(), authProperties.kakaoUnlinkUrl());
     }
 
-    KakaoClient(RestClient client, String adminKey) {
+    KakaoClient(RestClient client, String adminKey, URI unlinkUrl) {
         this.client = client;
         this.adminKey = adminKey;
+        this.unlinkUrl = unlinkUrl;
     }
 
     public void unlink(String kakaoId) {
@@ -42,7 +45,7 @@ public class KakaoClient {
 
         try {
             client.post()
-                    .uri(UNLINK_URL)
+                    .uri(unlinkUrl)
                     .header(HttpHeaders.AUTHORIZATION, "KakaoAK " + adminKey)
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(form)

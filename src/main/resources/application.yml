@@ -33,6 +33,7 @@ auth:
   login-redirect-url: ${AUTH_LOGIN_REDIRECT_URL:}
   kakao-admin-key: ${KAKAO_ADMIN_KEY:}
   kakao-app-id: ${KAKAO_APP_ID:}
+  kakao-unlink-url: https://kapi.kakao.com/v1/user/unlink
   jwt:
     secret-key: ${JWT_SECRET_KEY}
     issuer: ${JWT_ISSUER:form-asi-server}
