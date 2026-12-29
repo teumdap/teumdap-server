@@ -12,12 +12,15 @@ import com.formasiserver.domain.admin.dto.response.AdminReportDetailResponse.Pro
 import com.formasiserver.domain.admin.dto.response.AdminReportListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminReportListResponse.Counts;
 import com.formasiserver.domain.admin.dto.response.AdminReportListResponse.Item;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse.Distribution;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository.BalanceSummary;
 import com.formasiserver.domain.helptime.repository.TimeTransactionQueryRepository.SystemMovement;
 import com.formasiserver.domain.helptime.repository.TimeTransactionRepository;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
 import com.formasiserver.domain.notification.service.NotificationService;
+import com.formasiserver.domain.survey.entity.PerceivedDuration;
 import com.formasiserver.domain.survey.entity.Report;
 import com.formasiserver.domain.survey.entity.Report.Status;
 import com.formasiserver.domain.survey.entity.ReportReason;
@@ -28,6 +31,8 @@ import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage;
 import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage.SignedRead;
 import com.formasiserver.domain.survey.repository.ReportRepository;
 import com.formasiserver.domain.survey.repository.ReportRepository.StatusCount;
+import com.formasiserver.domain.survey.repository.SurveyRepository;
+import com.formasiserver.domain.survey.repository.SurveyRepository.DurationStats;
 import com.formasiserver.domain.survey.repository.SurveyTargetConditionRepository;
 import com.formasiserver.domain.survey.service.SurveyService;
 import com.formasiserver.domain.survey.utils.SurveyTargetMatcher;
@@ -35,6 +40,8 @@ import com.formasiserver.domain.user.entity.User;
 import com.formasiserver.domain.user.repository.UserRepository;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -66,6 +73,42 @@ public class AdminService {
     private final TimeAccountRepository timeAccountRepository;
     private final TimeTransactionRepository timeTransactionRepository;
     private final NotificationService notificationService;
+    private final SurveyRepository surveyRepository;
+
+    @Transactional(readOnly = true)
+    public AdminSurveyDurationListResponse findSurveyDurations(String keyword, boolean longOnly, Pageable pageable) {
+        var rows = surveyRepository.findDurationStats(keyword.strip(), longOnly, User.WITHDRAWN_DISPLAY_NAME, pageable);
+        return new AdminSurveyDurationListResponse(rows.getContent().stream().map(this::toDurationItem).toList(),
+                rows.hasNext());
+    }
+
+    private AdminSurveyDurationListResponse.Item toDurationItem(DurationStats row) {
+        long total = row.getPerceivedCount();
+        long muchLonger = row.getMuchLonger();
+        long slightlyLonger = row.getSlightlyLonger();
+        var distribution = List.of(
+                distribution(PerceivedDuration.MUCH_LONGER, muchLonger, total),
+                distribution(PerceivedDuration.SLIGHTLY_LONGER, slightlyLonger, total),
+                distribution(PerceivedDuration.ABOUT_THE_SAME, row.getAboutTheSame(), total),
+                distribution(PerceivedDuration.SLIGHTLY_SHORTER, row.getSlightlyShorter(), total),
+                distribution(PerceivedDuration.MUCH_SHORTER, row.getMuchShorter(), total),
+                distribution(PerceivedDuration.UNSURE, row.getUnsure(), total));
+        BigDecimal actualSeconds = row.getActualSeconds();
+        long longCount = muchLonger + slightlyLonger;
+        return new AdminSurveyDurationListResponse.Item(row.getSurveyId(), row.getSurveyType(),
+                row.getTitle(), row.getRegistrantNickname(), row.getDurationMinutes(),
+                actualSeconds == null ? null : actualSeconds.divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP),
+                total, distribution, percentage(longCount, total), total > 0 && longCount * 10 >= total * 3);
+    }
+
+    private Distribution distribution(PerceivedDuration duration, long count, long total) {
+        return new Distribution(duration, count, percentage(count, total));
+    }
+
+    private BigDecimal percentage(long count, long total) {
+        return total == 0 ? null : BigDecimal.valueOf(count).scaleByPowerOfTen(2)
+                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
+    }
 
     @Transactional(readOnly = true)
     public AdminHelpTimeSummaryResponse getHelpTimeSummary() {

@@ -14,6 +14,7 @@ import com.formasiserver.domain.admin.dto.response.AdminReportListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyCreateResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyResponsesResponse;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse;
 import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
@@ -84,6 +85,19 @@ public class AdminController implements AdminApi {
         Pageable pageable = new AdminTablePageRequest(page, size, all).toPageable();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(BaseResponse.success(surveyService.findSeedSurveys(keyword, pageable)));
+    }
+
+    @Override
+    @GetMapping("/survey-durations")
+    public ResponseEntity<BaseResponse<AdminSurveyDurationListResponse>> listSurveyDurations(
+            @RequestParam(name = "keyword", defaultValue = "") String keyword,
+            @RequestParam(name = "longOnly", defaultValue = "false") boolean longOnly,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
+            @RequestParam(name = "all", defaultValue = "false") boolean all) {
+        Pageable pageable = new AdminTablePageRequest(page, size, all).toPageable();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(BaseResponse.success(adminService.findSurveyDurations(keyword, longOnly, pageable)));
     }
 
     @Override

@@ -1,7 +1,9 @@
 package com.formasiserver.domain.survey.repository;
 
 import com.formasiserver.domain.survey.entity.Survey;
+import com.formasiserver.domain.survey.entity.SurveyType;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,49 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
             order by s.createdAt desc, s.id desc
             """)
     Slice<Survey> findSeedSurveys(@Param("ownerId") UUID ownerId, @Param("keyword") String keyword, Pageable pageable);
+
+    @Query("""
+            select s.id as surveyId, s.title as title, s.surveyType as surveyType, s.durationMinutes as durationMinutes,
+                case when u.status = WITHDRAWN then :withdrawnDisplayName else u.nickname end as registrantNickname,
+                function('avg' as BigDecimal, coalesce(r.actualDurationSeconds,
+                    timestampdiff(nanosecond, r.startedAt, r.submittedAt) / 1000000000.0BD)) as actualSeconds,
+                count(r.perceivedDuration) as perceivedCount,
+                count(case when r.perceivedDuration = MUCH_LONGER then 1 end) as muchLonger,
+                count(case when r.perceivedDuration = SLIGHTLY_LONGER then 1 end) as slightlyLonger,
+                count(case when r.perceivedDuration = ABOUT_THE_SAME then 1 end) as aboutTheSame,
+                count(case when r.perceivedDuration = SLIGHTLY_SHORTER then 1 end) as slightlyShorter,
+                count(case when r.perceivedDuration = MUCH_SHORTER then 1 end) as muchShorter,
+                count(case when r.perceivedDuration = UNSURE then 1 end) as unsure
+            from Survey s
+            join s.user u
+            left join SurveyResponse r on r.survey = s and r.status = CONFIRMED
+            where :keyword = '' or locate(lower(:keyword), lower(s.title)) > 0
+                or locate(lower(:keyword),
+                    lower(case when u.status = WITHDRAWN then :withdrawnDisplayName else u.nickname end)) > 0
+            group by s.id, u.userId
+            having :longOnly = false or (count(r.perceivedDuration) > 0
+                and count(case when r.perceivedDuration in (MUCH_LONGER, SLIGHTLY_LONGER) then 1 end) * 10
+                    >= count(r.perceivedDuration) * 3)
+            order by s.createdAt desc, s.id desc
+            """)
+    Slice<DurationStats> findDurationStats(@Param("keyword") String keyword, @Param("longOnly") boolean longOnly,
+            @Param("withdrawnDisplayName") String withdrawnDisplayName, Pageable pageable);
+
+    interface DurationStats {
+        long getSurveyId();
+        String getTitle();
+        SurveyType getSurveyType();
+        @Nullable String getRegistrantNickname();
+        int getDurationMinutes();
+        @Nullable BigDecimal getActualSeconds();
+        long getPerceivedCount();
+        long getMuchLonger();
+        long getSlightlyLonger();
+        long getAboutTheSame();
+        long getSlightlyShorter();
+        long getMuchShorter();
+        long getUnsure();
+    }
 
     @Query("""
             select s from Survey s
