@@ -7,6 +7,7 @@ import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportFilter;
 import com.formasiserver.domain.admin.dto.request.AdminSeedResponseReclaimRequest;
 import com.formasiserver.domain.admin.dto.request.AdminSeedSurveyCreateRequest;
+import com.formasiserver.domain.admin.dto.request.AdminSurveyDurationMeasurementRequest;
 import com.formasiserver.domain.admin.dto.response.AdminHelpTimeSummaryResponse;
 import com.formasiserver.domain.admin.dto.response.AdminHelpTimeTransactionListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminReportDecisionResponse;
@@ -74,6 +75,7 @@ public interface AdminApi {
 
     @Operation(summary = "어드민 설문 체감 소요 시간 목록 조회", description = """
             시드를 포함한 설문을 최신 등록순으로 조회합니다. 실측 평균과 체감 응답 분포는 확정 응답을 기준으로 집계합니다.
+            활동 중인 운영진의 측정 칸과 저장된 모든 운영진 측정값의 평균을 함께 반환합니다.
             `all=true`이면 검색과 필터를 적용한 전체 행을 반환합니다.
             """)
     @ApiResponse(responseCode = "200", description = "체감 소요 시간 목록 조회 성공", useReturnTypeSchema = true)
@@ -81,11 +83,21 @@ public interface AdminApi {
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
     ResponseEntity<BaseResponse<AdminSurveyDurationListResponse>> listSurveyDurations(
+            @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "등록자 표시 닉네임 또는 설문 제목에 포함된 검색어") String keyword,
             @Parameter(description = "반올림 전 길어요 비율이 30% 이상인 설문만 조회합니다.") boolean longOnly,
             @Parameter(description = "0부터 시작하는 페이지 번호. 기본값은 0입니다.") int page,
             @Parameter(description = "페이지당 행 수. 1~100이며 기본값은 20입니다.") int size,
             @Parameter(description = "전체 복사용 플래그. true이면 page와 size를 무시합니다.") boolean all);
+
+    @Operation(summary = "내 운영진 설문 소요 시간 입력", description = "활동 중인 운영진이 본인의 측정 시간을 분 단위로 저장하거나 수정합니다.")
+    @ApiResponse(responseCode = "204", description = "측정 시간 저장 성공")
+    @ApiResponse(responseCode = "400", description = "측정 시간은 양의 정수여야 합니다.")
+    @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
+    @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
+    @ApiResponse(responseCode = "404", description = "설문을 찾을 수 없습니다.")
+    ResponseEntity<Void> saveSurveyDurationMeasurement(@Parameter(hidden = true) AuthenticatedUser principal,
+            long surveyId, AdminSurveyDurationMeasurementRequest request);
 
     @Operation(summary = "시드 설문 조기 마감", description = "빈자리의 보관 시간을 시스템 계정으로 반환합니다.")
     @ApiResponse(responseCode = "200", description = "시드 설문 마감 성공", useReturnTypeSchema = true)

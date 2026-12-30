@@ -6,8 +6,10 @@ import com.formasiserver.domain.user.entity.UserStatus;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -24,6 +26,19 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Query("select u from User u where u.role = BONUS_ISSUER")
     Optional<User> findBonusIssuer();
+
+    @Query("""
+            select u.userId as userId, u.nickname as nickname from User u
+            where u.role = ADMIN and u.status = ACTIVE
+            order by u.userId
+            """)
+    List<AdminAccount> findActiveAdminAccounts();
+
+    interface AdminAccount {
+        UUID getUserId();
+
+        @Nullable String getNickname();
+    }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findByUserId(UUID userId);

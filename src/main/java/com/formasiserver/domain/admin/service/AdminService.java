@@ -13,7 +13,11 @@ import com.formasiserver.domain.admin.dto.response.AdminReportListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminReportListResponse.Counts;
 import com.formasiserver.domain.admin.dto.response.AdminReportListResponse.Item;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse.AdminColumn;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse.AdminMeasurement;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse.Distribution;
+import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository;
+import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository.Measurement;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository.BalanceSummary;
 import com.formasiserver.domain.helptime.repository.TimeTransactionQueryRepository.SystemMovement;
@@ -48,7 +52,9 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -74,19 +80,39 @@ public class AdminService {
     private final TimeTransactionRepository timeTransactionRepository;
     private final NotificationService notificationService;
     private final SurveyRepository surveyRepository;
+    private final AdminSurveyDurationMeasurementRepository measurementRepository;
 
     @Transactional(readOnly = true)
-    public AdminSurveyDurationListResponse findSurveyDurations(String keyword, boolean longOnly, Pageable pageable) {
-        var rows = surveyRepository.findDurationStats(keyword.strip(), longOnly, User.WITHDRAWN_DISPLAY_NAME, pageable);
-        return new AdminSurveyDurationListResponse(rows.getContent().stream().map(this::toDurationItem).toList(),
-                rows.hasNext());
+    public AdminSurveyDurationListResponse findSurveyDurations(UUID adminUserId, String keyword, boolean longOnly,
+            Pageable pageable) {
+        Slice<DurationStats> rows = surveyRepository.findDurationStats(
+                keyword.strip(), longOnly, User.WITHDRAWN_DISPLAY_NAME, pageable);
+        List<AdminColumn> columns = userRepository.findActiveAdminAccounts().stream()
+                .map(admin -> new AdminColumn(admin.getUserId(), admin.getNickname(), admin.getUserId().equals(adminUserId)))
+                .toList();
+        Set<UUID> activeAdminIds = columns.stream().map(AdminColumn::adminUserId).collect(Collectors.toSet());
+        Map<Long, List<Measurement>> measurementsBySurvey = measurementRepository
+                .findBySurveyIds(rows.map(DurationStats::getSurveyId).getContent())
+                .stream().collect(Collectors.groupingBy(Measurement::surveyId));
+        List<AdminSurveyDurationListResponse.Item> content = rows.getContent().stream()
+                .map(row -> toDurationItem(row, measurementsBySurvey.getOrDefault(row.getSurveyId(), List.of()), activeAdminIds))
+                .toList();
+        return new AdminSurveyDurationListResponse(content, rows.hasNext(), columns);
     }
 
-    private AdminSurveyDurationListResponse.Item toDurationItem(DurationStats row) {
+    @Transactional
+    public void saveSurveyDurationMeasurement(long surveyId, UUID adminUserId, int measuredMinutes) {
+        if (measurementRepository.upsert(surveyId, adminUserId, measuredMinutes) == 0) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+    }
+
+    private AdminSurveyDurationListResponse.Item toDurationItem(DurationStats row, List<Measurement> measurements,
+            Set<UUID> activeAdminIds) {
         long total = row.getPerceivedCount();
         long muchLonger = row.getMuchLonger();
         long slightlyLonger = row.getSlightlyLonger();
-        var distribution = List.of(
+        List<Distribution> distribution = List.of(
                 distribution(PerceivedDuration.MUCH_LONGER, muchLonger, total),
                 distribution(PerceivedDuration.SLIGHTLY_LONGER, slightlyLonger, total),
                 distribution(PerceivedDuration.ABOUT_THE_SAME, row.getAboutTheSame(), total),
@@ -95,10 +121,20 @@ public class AdminService {
                 distribution(PerceivedDuration.UNSURE, row.getUnsure(), total));
         BigDecimal actualSeconds = row.getActualSeconds();
         long longCount = muchLonger + slightlyLonger;
+        List<AdminMeasurement> activeMeasurements = measurements.stream()
+                .filter(measurement -> activeAdminIds.contains(measurement.adminUserId()))
+                .map(measurement -> new AdminMeasurement(measurement.adminUserId(), measurement.measuredMinutes()))
+                .toList();
+        boolean reviewed = !measurements.isEmpty();
+        long measuredMinutes = measurements.stream().mapToLong(Measurement::measuredMinutes).sum();
+        BigDecimal measuredAverage = reviewed
+                ? BigDecimal.valueOf(measuredMinutes).divide(BigDecimal.valueOf(measurements.size()), 2, RoundingMode.HALF_UP)
+                : null;
         return new AdminSurveyDurationListResponse.Item(row.getSurveyId(), row.getSurveyType(),
                 row.getTitle(), row.getRegistrantNickname(), row.getDurationMinutes(),
                 actualSeconds == null ? null : actualSeconds.divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP),
-                total, distribution, percentage(longCount, total), total > 0 && longCount * 10 >= total * 3);
+                total, distribution, percentage(longCount, total), total > 0 && longCount * 10 >= total * 3,
+                activeMeasurements, measuredAverage, reviewed);
     }
 
     private Distribution distribution(PerceivedDuration duration, long count, long total) {
