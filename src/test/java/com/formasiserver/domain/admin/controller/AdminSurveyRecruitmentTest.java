@@ -1,6 +1,7 @@
 package com.formasiserver.domain.admin.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.mock;
@@ -110,7 +111,7 @@ class AdminSurveyRecruitmentTest {
         mvc.perform(get(SUMMARY_URL)).andExpect(status().isUnauthorized());
         mvc.perform(get(SUMMARY_URL).with(user("member").roles("USER"))).andExpect(status().isForbidden());
         summary()
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.officialResult").value(nullValue()))
                 .andExpect(jsonPath("$.data.recruitmentRates").value(nullValue()));
     }
@@ -225,7 +226,7 @@ class AdminSurveyRecruitmentTest {
         survey.closeEarly(now.minusSeconds(10));
 
         list(" recruit_ ", false)
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.content[*].title", contains(survey.getTitle())))
                 .andExpect(jsonPath("$.data.content[0].status").value("CLOSED"))
                 .andExpect(jsonPath("$.data.content[0].externalUrl").value("https://example.com/form"))

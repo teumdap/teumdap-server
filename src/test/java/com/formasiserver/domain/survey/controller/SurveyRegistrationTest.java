@@ -2,11 +2,13 @@ package com.formasiserver.domain.survey.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -345,11 +347,15 @@ class SurveyRegistrationTest {
         mvc.perform(get(list, surveyId).header(HttpHeaders.AUTHORIZATION, access(issuerUserId())))
                 .andExpect(status().isForbidden());
         mvc.perform(get(list, surveyId).header(HttpHeaders.AUTHORIZATION, access(reviewer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.registeredBy").value(registrar.toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.data.registeredBy").value(registrar.toString()))
                 .andExpect(jsonPath("$.data.received.responses[0].responseId").value(responseId));
         mvc.perform(get(list + "/{responseId}/screenshot", surveyId, responseId)
                         .header(HttpHeaders.AUTHORIZATION, access(reviewer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.viewUrl").value("https://example.com/view"));
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.data.viewUrl").value("https://example.com/view"));
 
         String reclaim = list + "/{responseId}/reclaim";
         String reason = "{\"reason\":\"응답 인증 화면 불일치\"}";
@@ -439,6 +445,7 @@ class SurveyRegistrationTest {
         mvc.perform(get(SEED_SURVEYS).param("keyword", titleKeyword).param("size", "1")
                         .header(HttpHeaders.AUTHORIZATION, adminAccess))
                 .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.hasNext").value(true))
                 .andExpect(jsonPath("$.data.content.length()").value(1))
                 .andExpect(jsonPath("$.data.content[0].surveyId").value(circulation))

@@ -1,6 +1,7 @@
 package com.formasiserver.domain.admin.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.nullValue;
@@ -95,7 +96,7 @@ class AdminSurveyDurationTest {
         RequestPostProcessor admin = admin(UUID.randomUUID());
         mvc.perform(get(URL).with(admin).param("keyword", " duration_ ").param("all", "true").param("size", "1"))
                 .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.hasNext").value(false))
                 .andExpect(jsonPath("$.data.content.length()").value(4))
                 .andExpect(jsonPath("$.data.content[1].longPercentage").value(25))

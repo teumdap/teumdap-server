@@ -39,7 +39,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "200", description = "도움 시간 요약 조회 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminHelpTimeSummaryResponse>> helpTimeSummary();
+    BaseResponse<AdminHelpTimeSummaryResponse> helpTimeSummary();
 
     @Operation(summary = "어드민 도움 시간 내역 조회", description = """
             시스템 계정이 참여한 이동과 신규 가입 혜택 지급을 최신순으로 조회합니다.
@@ -50,7 +50,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "400", description = "페이징 값이 올바르지 않습니다.")
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminHelpTimeTransactionListResponse>> listHelpTimeTransactions(
+    BaseResponse<AdminHelpTimeTransactionListResponse> listHelpTimeTransactions(
             @Parameter(description = "보낸 곳이나 받은 곳의 닉네임 또는 보관 설문 제목에 포함된 검색어") String keyword,
             @Parameter(description = "0부터 시작하는 페이지 번호. 기본값은 0입니다.") int page,
             @Parameter(description = "페이지당 행 수. 1~100이며 기본값은 20입니다.") int size,
@@ -69,7 +69,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "400", description = "페이징 값이 올바르지 않습니다.")
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminSeedSurveyListResponse>> listSeedSurveys(
+    BaseResponse<AdminSeedSurveyListResponse> listSeedSurveys(
             @Parameter(description = "설문 제목에 포함된 검색어") String keyword,
             @Parameter(description = "0부터 시작하는 페이지 번호. 기본값은 0입니다.") int page,
             @Parameter(description = "페이지당 행 수. 1~100이며 기본값은 20입니다.") int size,
@@ -84,7 +84,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "400", description = "필터 또는 페이징 값이 올바르지 않습니다.")
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminSurveyDurationListResponse>> listSurveyDurations(
+    BaseResponse<AdminSurveyDurationListResponse> listSurveyDurations(
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "등록자 표시 닉네임 또는 설문 제목에 포함된 검색어") String keyword,
             @Parameter(description = "반올림 전 길어요 비율이 30% 이상인 설문만 조회합니다.") boolean longOnly,
@@ -99,7 +99,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "200", description = "설문 모집 성과 요약 조회 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminSurveyRecruitmentSummaryResponse>> surveyRecruitmentSummary();
+    BaseResponse<AdminSurveyRecruitmentSummaryResponse> surveyRecruitmentSummary();
 
     @Operation(summary = "어드민 설문 모집 현황 목록 조회", description = """
             일반 설문을 최신 등록순으로 조회합니다. 등록 후 7일이 지난 설문의 목표 미달 여부를
@@ -109,7 +109,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "400", description = "필터 또는 페이징 값이 올바르지 않습니다.")
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminSurveyRecruitmentListResponse>> listSurveyRecruitment(
+    BaseResponse<AdminSurveyRecruitmentListResponse> listSurveyRecruitment(
             @Parameter(description = "등록자 표시 닉네임 또는 설문 제목에 포함된 검색어") String keyword,
             @Parameter(description = "7일 안에 최초 목표의 90%에 도달하지 못한 설문만 조회합니다.") boolean missedOnly,
             @Parameter(description = "0부터 시작하는 페이지 번호. 기본값은 0입니다.") int page,
@@ -130,14 +130,14 @@ public interface AdminApi {
     BaseResponse<SurveyCloseResponse> closeSeedSurvey(@Parameter(hidden = true) AuthenticatedUser principal, long surveyId);
 
     @Operation(summary = "시드 설문 확정 응답 조회")
-    ResponseEntity<BaseResponse<AdminSeedSurveyResponsesResponse>> listSeedResponses(long surveyId);
+    BaseResponse<AdminSeedSurveyResponsesResponse> listSeedResponses(long surveyId);
 
     @Operation(summary = "시드 설문 응답 인증 이미지 조회")
-    ResponseEntity<BaseResponse<SurveyScreenshotAccessResponse>> seedResponseScreenshot(long surveyId, long responseId);
+    BaseResponse<SurveyScreenshotAccessResponse> seedResponseScreenshot(long surveyId, long responseId);
 
     @Operation(summary = "시드 설문 응답 도움 시간 회수",
             description = "제출 후 7일 이내에 지급 시간을 시스템 계정으로 돌려주고 처리자와 사유를 기록합니다.")
-    ResponseEntity<BaseResponse<AdminReportDecisionResponse>> reclaimSeedResponse(
+    BaseResponse<AdminReportDecisionResponse> reclaimSeedResponse(
             @Parameter(hidden = true) AuthenticatedUser principal, long surveyId, long responseId,
             AdminSeedResponseReclaimRequest request);
 
@@ -149,7 +149,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "400", description = "필터 또는 페이징 값이 올바르지 않습니다.")
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
-    ResponseEntity<BaseResponse<AdminReportListResponse>> listReports(
+    BaseResponse<AdminReportListResponse> listReports(
             @Parameter(description = "ALL 전체, PENDING_REVIEW 확인 대기, COMPLETED 회수·반려", example = "PENDING_REVIEW")
             AdminReportFilter status,
             @Parameter(description = "신고자·응답자 닉네임 또는 설문 제목에 포함된 검색어") String keyword,
@@ -165,7 +165,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
     @ApiResponse(responseCode = "404", description = "신고를 찾을 수 없습니다.")
-    ResponseEntity<BaseResponse<AdminReportDetailResponse>> reportDetail(
+    BaseResponse<AdminReportDetailResponse> reportDetail(
             @Parameter(description = "신고 ID", example = "17") long reportId);
 
     @Operation(summary = "어드민 신고 회수·반려", description = """
@@ -178,7 +178,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
     @ApiResponse(responseCode = "404", description = "신고를 찾을 수 없습니다.")
     @ApiResponse(responseCode = "409", description = "이미 처리된 신고입니다.")
-    ResponseEntity<BaseResponse<AdminReportDecisionResponse>> decideReport(
+    BaseResponse<AdminReportDecisionResponse> decideReport(
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "신고 ID", example = "17") long reportId,
             AdminReportDecisionRequest request);
@@ -193,7 +193,7 @@ public interface AdminApi {
     @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
     @ApiResponse(responseCode = "404", description = "신고를 찾을 수 없습니다.")
     @ApiResponse(responseCode = "409", description = "회수 완료 상태가 아닙니다.")
-    ResponseEntity<BaseResponse<AdminReportDecisionResponse>> cancelReport(
+    BaseResponse<AdminReportDecisionResponse> cancelReport(
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "신고 ID", example = "17") long reportId,
             AdminReportCancelRequest request);

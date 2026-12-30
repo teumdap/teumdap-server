@@ -14,7 +14,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.jspecify.annotations.Nullable;
-import org.springframework.http.ResponseEntity;
 
 @Tag(name = "Notification")
 @SecurityRequirement(name = BEARER_AUTH)
@@ -24,7 +23,7 @@ public interface NotificationApi {
     @Operation(summary = "내 알림 목록 조회", description = "최근 30일의 알림을 최신순으로 조회합니다.")
     @ApiResponse(responseCode = "200", description = "알림 목록 조회 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "커서 또는 페이지 크기가 올바르지 않습니다.")
-    ResponseEntity<BaseResponse<CursorSliceResponse<NotificationResponse>>> findPage(
+    BaseResponse<CursorSliceResponse<NotificationResponse>> findPage(
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "직전 응답의 data.pageInfo.nextCursor. 첫 페이지에서는 생략합니다.")
             @Nullable Long cursor,
@@ -32,7 +31,7 @@ public interface NotificationApi {
 
     @Operation(summary = "읽지 않은 알림 여부 조회")
     @ApiResponse(responseCode = "200", description = "읽지 않은 알림 여부 조회 성공", useReturnTypeSchema = true)
-    ResponseEntity<BaseResponse<UnreadNotificationResponse>> hasUnread(
+    BaseResponse<UnreadNotificationResponse> hasUnread(
             @Parameter(hidden = true) AuthenticatedUser principal);
 
     @Operation(summary = "알림 한 건 읽음 처리", description = "이미 읽은 알림의 최초 읽음 시각을 유지합니다.")

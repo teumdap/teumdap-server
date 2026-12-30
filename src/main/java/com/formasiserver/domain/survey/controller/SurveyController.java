@@ -36,9 +36,7 @@ import com.formasiserver.global.response.CursorSliceResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -60,18 +58,16 @@ public class SurveyController implements SurveyApi {
 
     @Override
     @GetMapping("/recommendations/today")
-    public ResponseEntity<BaseResponse<TodaySurveyRecommendationsResponse>> todayRecommendations(
+    public BaseResponse<TodaySurveyRecommendationsResponse> todayRecommendations(
             @AuthenticationPrincipal AuthenticatedUser principal) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(recommendationsService.findToday(principal.userId())));
+        return BaseResponse.success(recommendationsService.findToday(principal.userId()));
     }
 
     @Override
     @PutMapping("/{surveyId}/recommendation-hidden")
-    public ResponseEntity<BaseResponse<TodaySurveyRecommendationsResponse>> hideRecommendation(
+    public BaseResponse<TodaySurveyRecommendationsResponse> hideRecommendation(
             @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("surveyId") long surveyId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(recommendationsService.hideRecommendation(principal.userId(), surveyId)));
+        return BaseResponse.success(recommendationsService.hideRecommendation(principal.userId(), surveyId));
     }
 
     @Override
@@ -134,19 +130,18 @@ public class SurveyController implements SurveyApi {
 
     @Override
     @GetMapping("/{surveyId}/responses")
-    public ResponseEntity<BaseResponse<ReceivedSurveyResponsesResponse>> receivedResponses(
+    public BaseResponse<ReceivedSurveyResponsesResponse> receivedResponses(
             @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("surveyId") long surveyId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(surveyService.findReceivedResponses(principal.userId(), surveyId)));
+        return BaseResponse.success(surveyService.findReceivedResponses(principal.userId(), surveyId));
     }
 
     @Override
     @GetMapping("/{surveyId}/responses/{responseId}/screenshot")
-    public ResponseEntity<BaseResponse<SurveyScreenshotAccessResponse>> receivedResponseScreenshot(
+    public BaseResponse<SurveyScreenshotAccessResponse> receivedResponseScreenshot(
             @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("surveyId") long surveyId,
             @PathVariable("responseId") long responseId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(BaseResponse.success(
-                surveyService.getReceivedResponseScreenshot(principal.userId(), surveyId, responseId)));
+        return BaseResponse.success(
+                surveyService.getReceivedResponseScreenshot(principal.userId(), surveyId, responseId));
     }
 
     @Override
@@ -169,19 +164,17 @@ public class SurveyController implements SurveyApi {
 
     @Override
     @GetMapping("/{surveyId}/responses/{responseId}/report")
-    public ResponseEntity<BaseResponse<ReportDetailResponse>> reportDetail(
+    public BaseResponse<ReportDetailResponse> reportDetail(
             @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("surveyId") long surveyId,
             @PathVariable("responseId") long responseId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(surveyService.getReportDetail(principal.userId(), surveyId, responseId)));
+        return BaseResponse.success(surveyService.getReportDetail(principal.userId(), surveyId, responseId));
     }
 
     @Override
     @GetMapping("/reports/{reportId}/reclaim-detail")
-    public ResponseEntity<BaseResponse<RespondentReportDetailResponse>> respondentReportDetail(
+    public BaseResponse<RespondentReportDetailResponse> respondentReportDetail(
             @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable("reportId") long reportId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(surveyService.getRespondentReportDetail(principal.userId(), reportId)));
+        return BaseResponse.success(surveyService.getRespondentReportDetail(principal.userId(), reportId));
     }
 
     @Override

@@ -1,6 +1,7 @@
 package com.formasiserver.domain.survey.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -293,7 +294,7 @@ class SurveyStartTest {
         when(screenshotStorage.presignView("evidence-2", evidenceUrlTtl))
                 .thenReturn(new SignedRead("https://example.com/report/photo-two", evidenceUrlExpiresAt));
         reportDetail(surveyId, responseId, owner).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.reportId").value(reportId))
                 .andExpect(jsonPath("$.data.status").value("PENDING_REVIEW"))
                 .andExpect(jsonPath("$.data.reportedAt").isString())
@@ -340,6 +341,7 @@ class SurveyStartTest {
         mvc.perform(get(ADMIN_REPORTS).header(HttpHeaders.AUTHORIZATION, access)
                         .param("status", "PENDING_REVIEW").param("keyword", " FormWriter ").param("size", "1"))
                 .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.content[0].reportId").value(first))
                 .andExpect(jsonPath("$.data.counts.all").value(3))
                 .andExpect(jsonPath("$.data.counts.pendingReview").value(2))
@@ -410,7 +412,7 @@ class SurveyStartTest {
         String access = "Bearer " + jwtProvider.issueAccessToken(admin).value();
         mvc.perform(get(ADMIN_REPORTS + "/{id}", reportId).header(HttpHeaders.AUTHORIZATION, access))
                 .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.report.status").value("PENDING_REVIEW"))
                 .andExpect(jsonPath("$.data.reasonOther").value("직접 입력한 사유"))
                 .andExpect(jsonPath("$.data.durationMinutes").value(5))
@@ -478,7 +480,7 @@ class SurveyStartTest {
                 "$.data.content[0].reportId").longValue();
         respondentReportDetail(reportId, reporter).andExpect(status().isNotFound());
         MvcResult detail = respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.reportId").value(reportId))
                 .andExpect(jsonPath("$.data.status").value("RECLAIMED"))
                 .andExpect(jsonPath("$.data.reportedAt").isString())
@@ -566,7 +568,7 @@ class SurveyStartTest {
                 "SELECT balance FROM time_account WHERE owner_type = 'BONUS_ISSUER'", Long.class);
 
         cancelReport(reportId, cancelingAdmin, CANCEL_FROM_OPERATOR).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.status").value("CANCELED"))
                 .andExpect(jsonPath("$.data.processing.processedBy").value(originalAdmin.toString()))
                 .andExpect(jsonPath("$.data.processing.canceledBy").value(cancelingAdmin.toString()))
@@ -587,7 +589,7 @@ class SurveyStartTest {
         long linkedReportId = JsonPath.<Number>read(inbox.getResponse().getContentAsString(),
                 "$.data.content[0].reportId").longValue();
         MvcResult detail = respondentReportDetail(linkedReportId, respondent).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.reportId").value(reportId))
                 .andExpect(jsonPath("$.data.status").value("CANCELED"))
                 .andExpect(jsonPath("$.data.reclaimedMinutes").value(5))
@@ -710,6 +712,7 @@ class SurveyStartTest {
         decideReport(reportId, admin, "{}").andExpect(status().isBadRequest());
         decideReport(Long.MAX_VALUE, admin, body).andExpect(status().isNotFound());
         decideReport(reportId, admin, body).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.status").value("REJECTED"))
                 .andExpect(jsonPath("$.data.processing.processedByNickname").value("처리운영진"))
                 .andExpect(jsonPath("$.data.processing.processedAt").isString())
@@ -862,7 +865,7 @@ class SurveyStartTest {
         mvc.perform(get(RECEIVED, surveyId)).andExpect(status().isUnauthorized());
         received(surveyId, participant).andExpect(status().isNotFound());
         received(surveyId, owner).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.recruitment.confirmedCount").value(1))
                 .andExpect(jsonPath("$.data.recruitment.inProgressCount").value(1))
                 .andExpect(jsonPath("$.data.responses.length()").value(1))
@@ -965,7 +968,7 @@ class SurveyStartTest {
         when(screenshotStorage.presignDownload(eq(OBJECT_KEY), any(), eq(responseId)))
                 .thenReturn(new SignedRead("https://example.com/save", expiresAt.plusSeconds(1)));
         screenshot(surveyId, responseId, owner).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.viewUrl").value("https://example.com/view"))
                 .andExpect(jsonPath("$.data.downloadUrl").value("https://example.com/save"))
                 .andExpect(jsonPath("$.data.expiresAt").value(expiresAt.toString()));
@@ -1185,7 +1188,7 @@ class SurveyStartTest {
 
         mvc.perform(get(NOTIFICATIONS).header(HttpHeaders.AUTHORIZATION, ownerAuth).param("size", "1"))
                 .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.content[0].notificationId").value(newest))
                 .andExpect(jsonPath("$.data.content[0].surveyId").value(surveyId))
                 .andExpect(jsonPath("$.data.content[0].surveyTitle").value("업무 도구 조사"))
@@ -1203,6 +1206,7 @@ class SurveyStartTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").isEmpty());
         mvc.perform(get(unread).header(HttpHeaders.AUTHORIZATION, ownerAuth)).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.hasUnread").value(true));
         mvc.perform(patch(read, newest).header(HttpHeaders.AUTHORIZATION, firstAuth))
                 .andExpect(status().isNotFound());
@@ -1257,7 +1261,9 @@ class SurveyStartTest {
         MvcResult decision = mvc.perform(post(reclaim, surveyId, responseId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
                 .contentType(MediaType.APPLICATION_JSON).content(request))
-                .andExpect(status().isOk()).andReturn();
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andReturn();
         mvc.perform(post(reclaim, surveyId, responseId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
                 .contentType(MediaType.APPLICATION_JSON).content(request))
