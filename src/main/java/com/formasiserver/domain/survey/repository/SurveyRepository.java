@@ -1,6 +1,7 @@
 package com.formasiserver.domain.survey.repository;
 
 import com.formasiserver.domain.survey.entity.Survey;
+import com.formasiserver.domain.survey.entity.SurveyStatus;
 import com.formasiserver.domain.survey.entity.SurveyType;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
@@ -76,6 +77,79 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
         long getSlightlyShorter();
         long getMuchShorter();
         long getUnsure();
+    }
+
+    @Query("""
+            select s.id as surveyId, s.title as title, s.externalUrl as externalUrl, s.createdAt as createdAt,
+                case when u.status = WITHDRAWN then :withdrawnDisplayName else u.nickname end as registrantNickname,
+                s.status as status, s.durationMinutes as durationMinutes, s.initialTargetCount as initialTargetCount,
+                s.targetCount as targetCount, s.closedAt as closedAt, s.rewardDescription as rewardDescription,
+                s.minAge as minAge, s.maxAge as maxAge, s.targetDescription as targetDescription
+            from Survey s
+            join s.user u
+            where s.surveyType = GENERAL and (:keyword = '' or locate(lower(:keyword), lower(s.title)) > 0
+                or locate(lower(:keyword),
+                    lower(case when u.status = WITHDRAWN then :withdrawnDisplayName else u.nickname end)) > 0)
+                and (:missedOnly = false or (s.createdAt <= :sevenDaysAgo and s.initialTargetCount is not null
+                    and (select count(r.id) from SurveyResponse r
+                        where r.survey = s and r.status = CONFIRMED
+                            and timestampdiff(nanosecond, s.createdAt, r.submittedAt) <= :periodNanos)
+                        < ceiling(s.initialTargetCount * 0.9BD)))
+            order by s.createdAt desc, s.id desc
+            """)
+    Slice<RecruitmentRow> findRecruitmentRows(@Param("keyword") String keyword,
+            @Param("missedOnly") boolean missedOnly, @Param("withdrawnDisplayName") String withdrawnDisplayName,
+            @Param("sevenDaysAgo") Instant sevenDaysAgo, @Param("periodNanos") long periodNanos, Pageable pageable);
+
+    // PostgreSQL requires parentheses around the filtered aggregate before subscripting it.
+    @Query("""
+            select s.id as surveyId,
+                count(r.id) filter (where r.status = CONFIRMED) as confirmedCount,
+                count(r.id) filter (where r.status = IN_PROGRESS and r.expiresAt > :now) as inProgressCount,
+                count(r.id) filter (where r.status = EXPIRED or (r.status = IN_PROGRESS and r.expiresAt <= :now))
+                    as expiredCount,
+                count(r.id) filter (where r.status = REJECTED) as rejectedCount,
+                cast(sql('(?)[?]', array_agg(r.submittedAt) within group (order by r.submittedAt)
+                    filter (where r.status = CONFIRMED and r.submittedAt is not null),
+                    cast(ceiling(s.initialTargetCount * 0.9BD) as Integer)) as Instant) as reachedAt,
+                count(r.perceivedDuration) filter (where r.status = CONFIRMED) as perceivedCount,
+                count(r.id) filter (where r.status = CONFIRMED
+                    and r.perceivedDuration in (MUCH_LONGER, SLIGHTLY_LONGER)) as longCount,
+                exists (select 1 from AdminSurveyDurationMeasurement m where m.surveyId = s.id) as reviewed
+            from Survey s
+            left join SurveyResponse r on r.survey = s
+            where s.id in :surveyIds
+            group by s.id
+            """)
+    List<RecruitmentStats> findRecruitmentStats(@Param("surveyIds") List<Long> surveyIds, @Param("now") Instant now);
+
+    interface RecruitmentRow {
+        long getSurveyId();
+        String getTitle();
+        String getExternalUrl();
+        Instant getCreatedAt();
+        @Nullable String getRegistrantNickname();
+        SurveyStatus getStatus();
+        int getDurationMinutes();
+        @Nullable Integer getInitialTargetCount();
+        int getTargetCount();
+        @Nullable Instant getClosedAt();
+        @Nullable String getRewardDescription();
+        @Nullable Integer getMinAge();
+        @Nullable Integer getMaxAge();
+        @Nullable String getTargetDescription();
+    }
+
+    interface RecruitmentStats {
+        long getSurveyId();
+        long getConfirmedCount();
+        long getInProgressCount();
+        long getExpiredCount();
+        long getRejectedCount();
+        @Nullable Instant getReachedAt();
+        long getPerceivedCount();
+        long getLongCount();
+        boolean getReviewed();
     }
 
     @Query("""
