@@ -11,8 +11,6 @@ import com.formasiserver.global.response.CursorSliceResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.http.CacheControl;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -33,20 +31,18 @@ public class NotificationController implements NotificationApi {
 
     @Override
     @GetMapping
-    public ResponseEntity<BaseResponse<CursorSliceResponse<NotificationResponse>>> findPage(
+    public BaseResponse<CursorSliceResponse<NotificationResponse>> findPage(
             @AuthenticationPrincipal AuthenticatedUser principal,
             @RequestParam(name = "cursor", required = false) @Nullable Long cursor,
             @RequestParam(name = "size", defaultValue = "20") int size) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(service.findPage(principal.userId(), cursor, size)));
+        return BaseResponse.success(service.findPage(principal.userId(), cursor, size));
     }
 
     @Override
     @GetMapping("/unread")
-    public ResponseEntity<BaseResponse<UnreadNotificationResponse>> hasUnread(
+    public BaseResponse<UnreadNotificationResponse> hasUnread(
             @AuthenticationPrincipal AuthenticatedUser principal) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(BaseResponse.success(new UnreadNotificationResponse(service.hasUnread(principal.userId()))));
+        return BaseResponse.success(new UnreadNotificationResponse(service.hasUnread(principal.userId())));
     }
 
     @Override

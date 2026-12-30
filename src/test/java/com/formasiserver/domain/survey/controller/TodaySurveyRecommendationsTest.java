@@ -1,6 +1,7 @@
 package com.formasiserver.domain.survey.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -101,7 +102,7 @@ class TodaySurveyRecommendationsTest {
                 .andExpect(jsonPath("$.data.goalEarnedMinutes").value(13));
 
         String updated = hide(viewer, hidden).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.goalSurveys[0].surveyId").value(ids.getFirst()))
                 .andExpect(jsonPath("$.data.goalSurveys[1].surveyId").value(ids.get(2)))
                 .andExpect(jsonPath("$.data.goalSurveys[2].surveyId").value(ids.get(3)))
@@ -167,7 +168,7 @@ class TodaySurveyRecommendationsTest {
         long newGoal = ids.get(3);
 
         home(viewer).andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.goalSurveys[1].surveyId").value(closed))
                 .andExpect(jsonPath("$.data.moreSurveys[0].surveyId").value(newGoal))
                 .andExpect(jsonPath("$.data.moreSurveys.length()").value(7));

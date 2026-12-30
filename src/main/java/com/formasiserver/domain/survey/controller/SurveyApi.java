@@ -36,7 +36,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.jspecify.annotations.Nullable;
-import org.springframework.http.ResponseEntity;
 
 @Tag(name = "Survey", description = "설문 등록, 조회, 참여 및 인증")
 @SecurityRequirement(name = BEARER_AUTH)
@@ -50,7 +49,7 @@ public interface SurveyApi {
     @ApiResponse(responseCode = "200", description = "오늘의 추천 및 목표 진행률 조회 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "PROFILE_REQUIRED, ACCOUNT_SUSPENDED 또는 ACCOUNT_WITHDRAWN")
-    ResponseEntity<BaseResponse<TodaySurveyRecommendationsResponse>> todayRecommendations(
+    BaseResponse<TodaySurveyRecommendationsResponse> todayRecommendations(
             @Parameter(hidden = true) AuthenticatedUser principal);
 
     @Operation(summary = "홈 추천 설문 숨김", description = """
@@ -61,7 +60,7 @@ public interface SurveyApi {
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "PROFILE_REQUIRED, ACCOUNT_SUSPENDED 또는 ACCOUNT_WITHDRAWN")
     @ApiResponse(responseCode = "404", description = "설문을 찾을 수 없습니다.")
-    ResponseEntity<BaseResponse<TodaySurveyRecommendationsResponse>> hideRecommendation(
+    BaseResponse<TodaySurveyRecommendationsResponse> hideRecommendation(
             @Parameter(hidden = true) AuthenticatedUser principal, long surveyId);
     @Operation(summary = "전체 설문 목록 조회", description = """
             모집 중인 설문을 조회합니다. 기본 정렬은 최신 등록순이며, 진행 중인 슬롯으로 자리가 잠시 꽉 찬 설문도 포함합니다.
@@ -112,7 +111,7 @@ public interface SurveyApi {
                     """)
     @ApiResponse(responseCode = "200", description = "신고 내역 조회 성공", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", description = "본인 설문의 응답이나 신고 내역을 찾을 수 없습니다.")
-    ResponseEntity<BaseResponse<ReportDetailResponse>> reportDetail(
+    BaseResponse<ReportDetailResponse> reportDetail(
             @Parameter(hidden = true) AuthenticatedUser principal, long surveyId, long responseId);
 
     @Operation(summary = "내 응답의 도움 시간 회수 내역 조회",
@@ -121,7 +120,7 @@ public interface SurveyApi {
     @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
     @ApiResponse(responseCode = "403", description = "온보딩 전이거나 정지 또는 탈퇴한 계정")
     @ApiResponse(responseCode = "404", description = "본인 응답의 회수 내역을 찾을 수 없습니다.")
-    ResponseEntity<BaseResponse<RespondentReportDetailResponse>> respondentReportDetail(
+    BaseResponse<RespondentReportDetailResponse> respondentReportDetail(
             @Parameter(hidden = true) AuthenticatedUser principal, long reportId);
 
     @Operation(summary = "내가 등록한 설문 목록 조회", description = """
@@ -220,7 +219,7 @@ public interface SurveyApi {
     @ApiResponse(responseCode = "403", description = "온보딩 전이거나 정지 또는 탈퇴한 계정")
     @ApiResponse(responseCode = "404", description = "본인이 등록한 설문을 찾을 수 없습니다.")
     @ApiResponse(responseCode = "503", description = "SCREENSHOT_STORAGE_UNAVAILABLE")
-    ResponseEntity<BaseResponse<ReceivedSurveyResponsesResponse>> receivedResponses(
+    BaseResponse<ReceivedSurveyResponsesResponse> receivedResponses(
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "본인이 등록한 설문 ID", example = "17") long surveyId);
 
@@ -233,7 +232,7 @@ public interface SurveyApi {
     @ApiResponse(responseCode = "403", description = "온보딩 전이거나 정지 또는 탈퇴한 계정")
     @ApiResponse(responseCode = "404", description = "확정 응답을 찾을 수 없거나 접근할 수 있는 이미지가 없습니다.")
     @ApiResponse(responseCode = "503", description = "SCREENSHOT_STORAGE_UNAVAILABLE")
-    ResponseEntity<BaseResponse<SurveyScreenshotAccessResponse>> receivedResponseScreenshot(
+    BaseResponse<SurveyScreenshotAccessResponse> receivedResponseScreenshot(
             @Parameter(hidden = true) AuthenticatedUser principal,
             @Parameter(description = "본인이 등록한 설문 ID", example = "17") long surveyId,
             @Parameter(description = "받은 확정 응답 ID", example = "123") long responseId);

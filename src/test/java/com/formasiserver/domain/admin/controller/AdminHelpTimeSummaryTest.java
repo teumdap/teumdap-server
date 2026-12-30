@@ -1,5 +1,6 @@
 package com.formasiserver.domain.admin.controller;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -56,7 +57,7 @@ class AdminHelpTimeSummaryTest {
 
         mvc.perform(get(SUMMARY_URL).with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.data.totalMinutes").value(0))
                 .andExpect(jsonPath("$.data.systemBalanceMinutes").value(systemBalanceMinutes))
                 .andExpect(jsonPath("$.data.balanced").value(true));

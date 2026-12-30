@@ -24,7 +24,6 @@ import com.formasiserver.global.exception.ErrorCode;
 import com.formasiserver.global.response.BaseResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -68,7 +67,6 @@ public class UserController implements UserApi {
     public ResponseEntity<BaseResponse<Void>> withdraw(@AuthenticationPrincipal AuthenticatedUser principal) {
         kakaoAccountService.withdraw(principal.userId());
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookieFactory.clear().toString())
                 .body(BaseResponse.success(null));
     }
