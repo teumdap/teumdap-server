@@ -123,6 +123,33 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
             """)
     List<RecruitmentStats> findRecruitmentStats(@Param("surveyIds") List<Long> surveyIds, @Param("now") Instant now);
 
+    @Query("""
+            select s.createdAt as createdAt, s.initialTargetCount as initialTargetCount,
+                count(r.id) filter (where timestampdiff(nanosecond, s.createdAt, r.submittedAt) <= :threeDaysNanos)
+                    as threeDayCount,
+                count(r.id) filter (where timestampdiff(nanosecond, s.createdAt, r.submittedAt) <= :fiveDaysNanos)
+                    as fiveDayCount,
+                count(r.id) as sevenDayCount
+            from Survey s
+            left join SurveyResponse r on r.survey = s and r.status = CONFIRMED
+                and timestampdiff(nanosecond, s.createdAt, r.submittedAt) <= :sevenDaysNanos
+            where s.surveyType = GENERAL and s.initialTargetCount > 0
+                and s.createdAt >= :launchStart and s.createdAt < :cohortEnd and s.createdAt <= :threeDaysAgo
+            group by s.id
+            """)
+    List<RecruitmentMilestones> findRecruitmentMilestones(@Param("launchStart") Instant launchStart,
+            @Param("cohortEnd") Instant cohortEnd, @Param("threeDaysAgo") Instant threeDaysAgo,
+            @Param("threeDaysNanos") long threeDaysNanos, @Param("fiveDaysNanos") long fiveDaysNanos,
+            @Param("sevenDaysNanos") long sevenDaysNanos);
+
+    interface RecruitmentMilestones {
+        Instant getCreatedAt();
+        int getInitialTargetCount();
+        long getThreeDayCount();
+        long getFiveDayCount();
+        long getSevenDayCount();
+    }
+
     interface RecruitmentRow {
         long getSurveyId();
         String getTitle();

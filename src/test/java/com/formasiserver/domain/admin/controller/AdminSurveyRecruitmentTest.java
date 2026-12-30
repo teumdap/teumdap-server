@@ -1,7 +1,9 @@
 package com.formasiserver.domain.admin.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.mock;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -9,7 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository;
+import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository;
+import com.formasiserver.domain.helptime.repository.TimeTransactionRepository;
+import com.formasiserver.domain.helptime.service.HelpTimeService;
+import com.formasiserver.domain.notification.service.NotificationService;
 import com.formasiserver.domain.survey.entity.PerceivedDuration;
 import com.formasiserver.domain.survey.entity.Report;
 import com.formasiserver.domain.survey.entity.ReportReason;
@@ -17,18 +23,30 @@ import com.formasiserver.domain.survey.entity.Survey;
 import com.formasiserver.domain.survey.entity.SurveyResponse;
 import com.formasiserver.domain.survey.entity.SurveyTargetCondition;
 import com.formasiserver.domain.survey.entity.SurveyType;
+import com.formasiserver.domain.survey.infra.SurveyScreenshotStorage;
+import com.formasiserver.domain.survey.repository.ReportRepository;
+import com.formasiserver.domain.survey.repository.SurveyRepository;
+import com.formasiserver.domain.survey.repository.SurveyTargetConditionRepository;
+import com.formasiserver.domain.survey.service.SurveyService;
 import com.formasiserver.domain.user.entity.User;
+import com.formasiserver.domain.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,12 +54,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest
+@SpringBootTest(properties = "LAUNCH_DATE=")
 @AutoConfigureMockMvc
 @Transactional
 class AdminSurveyRecruitmentTest {
 
     private static final String URL = "/api/v1/admin/survey-recruitment";
+    private static final String SUMMARY_URL = URL + "/summary";
+    private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
 
     @Autowired
     private MockMvc mvc;
@@ -53,6 +73,127 @@ class AdminSurveyRecruitmentTest {
     private AdminSurveyDurationMeasurementRepository measurementRepository;
     @Autowired
     private TimeAccountRepository timeAccountRepository;
+    @Autowired
+    private AdminService adminService;
+
+    @AfterEach
+    void resetLaunchDate() {
+        adminService.setLaunchDate("");
+    }
+
+    @Test
+    void validatesTheOptionalLaunchDateWhenStarting() {
+        ApplicationContextRunner context = new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withUserConfiguration(RecruitmentPropertyBinding.class)
+                .withBean(AdminService.class, () -> new AdminService(mock(ReportRepository.class),
+                        mock(SurveyTargetConditionRepository.class), mock(UserRepository.class),
+                        mock(SurveyScreenshotStorage.class), mock(HelpTimeService.class), mock(SurveyService.class),
+                        mock(TimeAccountRepository.class), mock(TimeTransactionRepository.class),
+                        mock(NotificationService.class), mock(SurveyRepository.class),
+                        mock(AdminSurveyDurationMeasurementRepository.class)));
+        context.withPropertyValues("LAUNCH_DATE=").run(application ->
+                assertThat(application.getBean(AdminService.class).getSurveyRecruitmentSummary().officialResult()).isNull());
+        context.withPropertyValues("LAUNCH_DATE=2028-02-29").run(application ->
+                assertThat(application.getBean(AdminService.class).getSurveyRecruitmentSummary().officialResult()).isNotNull());
+        context.withPropertyValues("LAUNCH_DATE=2026-02-29").run(application ->
+                assertThat(application.getStartupFailure())
+                        .hasStackTraceContaining("LAUNCH_DATE must be a valid date in YYYY-MM-DD format."));
+    }
+
+    @EnableConfigurationProperties
+    static class RecruitmentPropertyBinding {
+    }
+
+    @Test
+    void hidesSummaryWhenLaunchDateIsMissingAndRequiresAdmin() throws Exception {
+        mvc.perform(get(SUMMARY_URL)).andExpect(status().isUnauthorized());
+        mvc.perform(get(SUMMARY_URL).with(user("member").roles("USER"))).andExpect(status().isForbidden());
+        summary()
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.data.officialResult").value(nullValue()))
+                .andExpect(jsonPath("$.data.recruitmentRates").value(nullValue()));
+    }
+
+    @Test
+    void summarizesFirst28DaysAndCountsResponsesAtEachDeadline() throws Exception {
+        LocalDate launchDate = LocalDate.of(2025, 1, 1);
+        adminService.setLaunchDate(launchDate.toString());
+        Instant launchStart = launchDate.atStartOfDay(KOREA_ZONE).toInstant();
+        Instant cohortEnd = launchStart.plus(Duration.ofDays(28));
+        Instant endOfLastDay = cohortEnd.minus(1, ChronoUnit.MICROS);
+        User owner = persistUser();
+        Survey first = survey("첫날 등록", SurveyType.GENERAL, owner, 2, launchStart);
+        Survey second = survey("5일 경계", SurveyType.GENERAL, owner, 2, launchStart);
+        Survey third = survey("기한 뒤 달성", SurveyType.GENERAL, owner, 3, launchStart);
+        Survey capped = survey("목표 초과", SurveyType.GENERAL, owner, 1, launchStart);
+        Survey last = survey("마지막 날 등록", SurveyType.GENERAL, owner, 1, endOfLastDay);
+        survey("출시 전", SurveyType.GENERAL, owner, 1, launchStart.minus(1, ChronoUnit.MICROS));
+        survey("29일 경계", SurveyType.GENERAL, owner, 1, cohortEnd);
+        survey("가입 시드", SurveyType.SIGNUP_BENEFIT, owner, 1, launchStart);
+        survey("추가 시드", SurveyType.CIRCULATION_SEED, owner, 1, launchStart);
+        Survey legacy = survey("최초 목표 없음", SurveyType.GENERAL, owner, 1, launchStart);
+        jdbcTemplate.update("update survey set initial_target_count = null where id = ?", legacy.getId());
+
+        Instant threeDays = launchStart.plus(Duration.ofDays(3));
+        Instant fiveDays = launchStart.plus(Duration.ofDays(5));
+        Instant sevenDays = launchStart.plus(Duration.ofDays(7));
+        first.closeEarly(fiveDays);
+        finish(first, threeDays, null, true);
+        finish(first, sevenDays, null, true);
+        finish(second, threeDays.plus(1, ChronoUnit.MICROS), null, true);
+        finish(second, fiveDays, null, true);
+        finish(third, threeDays, null, true);
+        finish(third, threeDays, null, true);
+        finish(third, fiveDays, null, false);
+        finish(third, sevenDays.plus(1, ChronoUnit.MICROS), null, true);
+        capped.increaseTarget(2);
+        finish(capped, threeDays, null, true);
+        finish(capped, threeDays, null, true);
+        finish(last, endOfLastDay.plus(Duration.ofDays(7)), null, true);
+
+        summary()
+                .andExpect(jsonPath("$.data.officialResult.achievedCount").value(4))
+                .andExpect(jsonPath("$.data.officialResult.eligibleCount").value(5))
+                .andExpect(jsonPath("$.data.officialResult.percentage").value(80))
+                .andExpect(jsonPath("$.data.officialResult.thresholdPercentage").value(80))
+                .andExpect(jsonPath("$.data.officialResult.thresholdMet").value(true))
+                .andExpect(jsonPath("$.data.recruitmentRates[*].days", contains(3, 5, 7)))
+                .andExpect(jsonPath("$.data.recruitmentRates[*].sampleCount", contains(5, 5, 5)))
+                .andExpect(jsonPath("$.data.recruitmentRates[0].averagePercentage").value(43.33))
+                .andExpect(jsonPath("$.data.recruitmentRates[0].medianPercentage").value(50))
+                .andExpect(jsonPath("$.data.recruitmentRates[1].averagePercentage").value(63.33))
+                .andExpect(jsonPath("$.data.recruitmentRates[1].medianPercentage").value(66.67))
+                .andExpect(jsonPath("$.data.recruitmentRates[2].averagePercentage").value(93.33))
+                .andExpect(jsonPath("$.data.recruitmentRates[2].medianPercentage").value(100));
+    }
+
+    @Test
+    void countsOnlyMaturedSurveysForEachMetricAndDistinguishesNoSampleFromZero() throws Exception {
+        Instant now = Instant.now();
+        adminService.setLaunchDate(now.atZone(KOREA_ZONE).toLocalDate().minusDays(12).toString());
+        User owner = persistUser();
+        survey("3일 미경과", SurveyType.GENERAL, owner, 1, now.minus(Duration.ofDays(2)));
+        survey("3일 경과", SurveyType.GENERAL, owner, 1, now.minus(Duration.ofDays(4)));
+        Survey fifthDay = survey("5일 경과", SurveyType.GENERAL, owner, 4, now.minus(Duration.ofDays(6)));
+        finish(fifthDay, now.minus(Duration.ofDays(5)), null, true);
+
+        summary()
+                .andExpect(jsonPath("$.data.officialResult.eligibleCount").value(0))
+                .andExpect(jsonPath("$.data.officialResult.percentage").value(nullValue()))
+                .andExpect(jsonPath("$.data.officialResult.thresholdMet").value(nullValue()))
+                .andExpect(jsonPath("$.data.recruitmentRates[*].sampleCount", contains(2, 1, 0)))
+                .andExpect(jsonPath("$.data.recruitmentRates[0].averagePercentage").value(12.5))
+                .andExpect(jsonPath("$.data.recruitmentRates[0].medianPercentage").value(12.5))
+                .andExpect(jsonPath("$.data.recruitmentRates[2].medianPercentage").value(nullValue()));
+
+        survey("7일 경과 · 확정 응답 없음", SurveyType.GENERAL, owner, 1, now.minus(Duration.ofDays(8)));
+        summary()
+                .andExpect(jsonPath("$.data.officialResult.eligibleCount").value(1))
+                .andExpect(jsonPath("$.data.officialResult.percentage").value(0))
+                .andExpect(jsonPath("$.data.officialResult.thresholdMet").value(false))
+                .andExpect(jsonPath("$.data.recruitmentRates[2].averagePercentage").value(0));
+    }
 
     @Test
     void returnsCurrentSlotCountsAndShowsLongPercentageAfterMeasurement() throws Exception {
@@ -188,6 +329,11 @@ class AdminSurveyRecruitmentTest {
     private ResultActions list(String keyword, boolean missedOnly) throws Exception {
         return mvc.perform(get(URL).with(user("admin").roles("ADMIN")).param("keyword", keyword)
                         .param("missedOnly", Boolean.toString(missedOnly)).param("all", "true").param("size", "1"))
+                .andExpect(status().isOk());
+    }
+
+    private ResultActions summary() throws Exception {
+        return mvc.perform(get(SUMMARY_URL).with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk());
     }
 

@@ -17,6 +17,7 @@ import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyResponsesResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListResponse;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse;
 import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
@@ -105,6 +106,13 @@ public class AdminController implements AdminApi {
         Pageable pageable = new AdminTablePageRequest(page, size, all).toPageable();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(BaseResponse.success(adminService.findSurveyDurations(principal.userId(), keyword, longOnly, pageable)));
+    }
+
+    @Override
+    @GetMapping("/survey-recruitment/summary")
+    public ResponseEntity<BaseResponse<AdminSurveyRecruitmentSummaryResponse>> surveyRecruitmentSummary() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(BaseResponse.success(adminService.getSurveyRecruitmentSummary()));
     }
 
     @Override

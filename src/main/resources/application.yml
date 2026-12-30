@@ -45,6 +45,10 @@ springdoc:
   swagger-ui:
     path: /api-docs
 
+admin:
+  recruitment:
+    launch-date: ${LAUNCH_DATE:}
+
 notification:
   web-push:
     enabled: ${WEB_PUSH_ENABLED:false}

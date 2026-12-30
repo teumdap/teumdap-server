@@ -18,6 +18,9 @@ import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListRespon
 import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse.Distribution;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListResponse.Target;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse.OfficialResult;
+import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse.RecruitmentRate;
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository;
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository.Measurement;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository;
@@ -41,6 +44,7 @@ import com.formasiserver.domain.survey.repository.ReportRepository;
 import com.formasiserver.domain.survey.repository.ReportRepository.StatusCount;
 import com.formasiserver.domain.survey.repository.SurveyRepository;
 import com.formasiserver.domain.survey.repository.SurveyRepository.DurationStats;
+import com.formasiserver.domain.survey.repository.SurveyRepository.RecruitmentMilestones;
 import com.formasiserver.domain.survey.repository.SurveyRepository.RecruitmentRow;
 import com.formasiserver.domain.survey.repository.SurveyRepository.RecruitmentStats;
 import com.formasiserver.domain.survey.repository.SurveyTargetConditionRepository;
@@ -51,18 +55,24 @@ import com.formasiserver.domain.user.repository.UserRepository;
 import com.formasiserver.global.exception.ApiException;
 import com.formasiserver.global.exception.ErrorCode;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
@@ -72,10 +82,15 @@ import org.springframework.util.StringUtils;
 
 @Service
 @RequiredArgsConstructor
+@ConfigurationProperties("admin.recruitment")
 public class AdminService {
 
     private static final Duration IMAGE_READ_TTL = Duration.ofMinutes(5);
+    private static final Duration THREE_DAY_PERIOD = Duration.ofDays(3);
+    private static final Duration FIVE_DAY_PERIOD = Duration.ofDays(5);
     private static final Duration RECRUITMENT_PERIOD = Duration.ofDays(7);
+    private static final int LAUNCH_COHORT_DAYS = 28;
+    private static final int OFFICIAL_THRESHOLD_PERCENTAGE = 80;
     private static final int SURVEY_ID_BATCH_SIZE = 10_000;
     private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
     private static final List<Status> COMPLETED_STATUSES = List.of(Status.RECLAIMED, Status.REJECTED, Status.CANCELED);
@@ -91,6 +106,15 @@ public class AdminService {
     private final NotificationService notificationService;
     private final SurveyRepository surveyRepository;
     private final AdminSurveyDurationMeasurementRepository measurementRepository;
+    private @Nullable LocalDate launchDate;
+
+    public void setLaunchDate(String launchDate) {
+        try {
+            this.launchDate = launchDate.isEmpty() ? null : LocalDate.parse(launchDate);
+        } catch (DateTimeParseException exception) {
+            throw new IllegalArgumentException("LAUNCH_DATE must be a valid date in YYYY-MM-DD format.", exception);
+        }
+    }
 
     @Transactional(readOnly = true)
     public AdminSurveyDurationListResponse findSurveyDurations(UUID adminUserId, String keyword, boolean longOnly,
@@ -115,6 +139,61 @@ public class AdminService {
         if (measurementRepository.upsert(surveyId, adminUserId, measuredMinutes) == 0) {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public AdminSurveyRecruitmentSummaryResponse getSurveyRecruitmentSummary() {
+        if (launchDate == null) {
+            return new AdminSurveyRecruitmentSummaryResponse(null, null);
+        }
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant launchStart = launchDate.atStartOfDay(KOREA_ZONE).toInstant();
+        Instant cohortEnd = launchDate.plusDays(LAUNCH_COHORT_DAYS).atStartOfDay(KOREA_ZONE).toInstant();
+        Instant threeDaysAgo = now.minus(THREE_DAY_PERIOD);
+        Instant fiveDaysAgo = now.minus(FIVE_DAY_PERIOD);
+        Instant sevenDaysAgo = now.minus(RECRUITMENT_PERIOD);
+        List<RecruitmentMilestones> milestones = surveyRepository.findRecruitmentMilestones(launchStart, cohortEnd,
+                threeDaysAgo, THREE_DAY_PERIOD.toNanos(), FIVE_DAY_PERIOD.toNanos(), RECRUITMENT_PERIOD.toNanos());
+        List<RecruitmentMilestones> fiveDaySurveys = milestones.stream()
+                .filter(survey -> !survey.getCreatedAt().isAfter(fiveDaysAgo))
+                .toList();
+        List<RecruitmentMilestones> sevenDaySurveys = fiveDaySurveys.stream()
+                .filter(survey -> !survey.getCreatedAt().isAfter(sevenDaysAgo))
+                .toList();
+
+        long achieved = sevenDaySurveys.stream()
+                .filter(survey -> survey.getSevenDayCount() * 10 >= survey.getInitialTargetCount() * 9L)
+                .count();
+        long eligible = sevenDaySurveys.size();
+        Boolean thresholdMet = eligible == 0 ? null : achieved * 100 >= eligible * OFFICIAL_THRESHOLD_PERCENTAGE;
+        OfficialResult officialResult = new OfficialResult(achieved, eligible, percentage(achieved, eligible),
+                OFFICIAL_THRESHOLD_PERCENTAGE, thresholdMet);
+        return new AdminSurveyRecruitmentSummaryResponse(officialResult, List.of(
+                recruitmentRate(THREE_DAY_PERIOD, milestones, RecruitmentMilestones::getThreeDayCount),
+                recruitmentRate(FIVE_DAY_PERIOD, fiveDaySurveys, RecruitmentMilestones::getFiveDayCount),
+                recruitmentRate(RECRUITMENT_PERIOD, sevenDaySurveys, RecruitmentMilestones::getSevenDayCount)));
+    }
+
+    private RecruitmentRate recruitmentRate(Duration period, List<RecruitmentMilestones> surveys,
+            ToLongFunction<RecruitmentMilestones> confirmedCount) {
+        int days = Math.toIntExact(period.toDays());
+        int sampleCount = surveys.size();
+        if (sampleCount == 0) {
+            return new RecruitmentRate(days, 0, null, null);
+        }
+
+        List<BigDecimal> percentages = surveys.stream().map(survey -> {
+            int target = survey.getInitialTargetCount();
+            long confirmed = Math.min(confirmedCount.applyAsLong(survey), target);
+            return BigDecimal.valueOf(confirmed).scaleByPowerOfTen(2)
+                    .divide(BigDecimal.valueOf(target), MathContext.DECIMAL128);
+        }).sorted().toList();
+        BigDecimal average = percentages.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                .divide(BigDecimal.valueOf(sampleCount), 2, RoundingMode.HALF_UP);
+        BigDecimal median = percentages.get((sampleCount - 1) / 2).add(percentages.get(sampleCount / 2))
+                .divide(BigDecimal.TWO, 2, RoundingMode.HALF_UP);
+        return new RecruitmentRate(days, sampleCount, average, median);
     }
 
     @Transactional(readOnly = true)
