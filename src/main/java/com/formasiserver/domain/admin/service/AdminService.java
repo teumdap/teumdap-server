@@ -1,5 +1,7 @@
 package com.formasiserver.domain.admin.service;
 
+import com.formasiserver.domain.admin.dto.BlockedStage;
+import com.formasiserver.domain.admin.dto.UserProgress;
 import com.formasiserver.domain.admin.dto.request.AdminReportCancelRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportFilter;
@@ -21,8 +23,13 @@ import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListRes
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse.OfficialResult;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse.RecruitmentRate;
+import com.formasiserver.domain.admin.dto.response.AdminUserProgressListResponse;
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository;
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository.Measurement;
+import com.formasiserver.domain.admin.repository.AdminUserProgressRepository;
+import com.formasiserver.domain.admin.repository.AdminUserProgressRepository.ResponseProgress;
+import com.formasiserver.domain.admin.repository.AdminUserProgressRepository.TimeActivity;
+import com.formasiserver.domain.admin.repository.AdminUserProgressRepository.UserProgressRow;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository.BalanceSummary;
 import com.formasiserver.domain.helptime.repository.TimeTransactionQueryRepository.SystemMovement;
@@ -47,6 +54,7 @@ import com.formasiserver.domain.survey.repository.SurveyRepository.DurationStats
 import com.formasiserver.domain.survey.repository.SurveyRepository.RecruitmentMilestones;
 import com.formasiserver.domain.survey.repository.SurveyRepository.RecruitmentRow;
 import com.formasiserver.domain.survey.repository.SurveyRepository.RecruitmentStats;
+import com.formasiserver.domain.survey.repository.SurveyRepository.UserSurveyProgress;
 import com.formasiserver.domain.survey.repository.SurveyTargetConditionRepository;
 import com.formasiserver.domain.survey.service.SurveyService;
 import com.formasiserver.domain.survey.utils.SurveyTargetMatcher;
@@ -63,18 +71,22 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToLongFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -92,6 +104,7 @@ public class AdminService {
     private static final int LAUNCH_COHORT_DAYS = 28;
     private static final int OFFICIAL_THRESHOLD_PERCENTAGE = 80;
     private static final int SURVEY_ID_BATCH_SIZE = 10_000;
+    private static final int USER_ID_BATCH_SIZE = 10_000;
     private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
     private static final List<Status> COMPLETED_STATUSES = List.of(Status.RECLAIMED, Status.REJECTED, Status.CANCELED);
 
@@ -106,6 +119,7 @@ public class AdminService {
     private final NotificationService notificationService;
     private final SurveyRepository surveyRepository;
     private final AdminSurveyDurationMeasurementRepository measurementRepository;
+    private final AdminUserProgressRepository userProgressRepository;
     private @Nullable LocalDate launchDate;
 
     public void setLaunchDate(String launchDate) {
@@ -139,6 +153,91 @@ public class AdminService {
         if (measurementRepository.upsert(surveyId, adminUserId, measuredMinutes) == 0) {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminUserProgressListResponse listUserProgress(String keyword, boolean blockedOnly, Pageable pageable) {
+        Instant now = Instant.now();
+        Slice<UserProgress> rows = findUserProgress(keyword, blockedOnly, pageable);
+        List<AdminUserProgressListResponse.Item> content = rows.getContent().stream()
+                .map(user -> new AdminUserProgressListResponse.Item(user.userId(), user.status(), user.nickname(),
+                        user.signedUpAt(), user.profileCreatedAt(), user.bonusGrantedAt(), user.firstConfirmedAt(),
+                        user.firstSurveyAt(), user.firstReachedAt(), user.lastActivityAt(), user.balanceMinutes(),
+                        user.confirmedCount(), user.surveyCount(), blockedStage(user), bonusRemainingDays(user, now)))
+                .toList();
+        return new AdminUserProgressListResponse(content, rows.hasNext());
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<UserProgress> findUserProgress(String keyword, boolean blockedOnly, Pageable pageable) {
+        Slice<UserProgressRow> users = userProgressRepository.findUsers(keyword.strip(), blockedOnly, pageable);
+        if (users.isEmpty()) {
+            return new SliceImpl<>(List.of(), pageable, false);
+        }
+
+        List<UUID> userIds = users.getContent().stream().map(UserProgressRow::getUserId).toList();
+        Map<UUID, ResponseProgress> responses = new HashMap<>();
+        Map<UUID, UserSurveyProgress> surveys = new HashMap<>();
+        Map<UUID, Instant> movements = new HashMap<>();
+        for (int from = 0; from < userIds.size(); from += USER_ID_BATCH_SIZE) {
+            List<UUID> batch = userIds.subList(from, Math.min(from + USER_ID_BATCH_SIZE, userIds.size()));
+            for (ResponseProgress response : userProgressRepository.findResponseProgress(batch)) {
+                responses.put(response.getUserId(), response);
+            }
+            for (UserSurveyProgress survey : surveyRepository.findUserSurveyProgress(batch)) {
+                surveys.put(survey.getUserId(), survey);
+            }
+            for (TimeActivity movement : userProgressRepository.findTimeActivity(batch)) {
+                movements.put(movement.getUserId(), movement.getLastMovementAt());
+            }
+        }
+
+        return users.map(user -> toProgress(user, responses.get(user.getUserId()), surveys.get(user.getUserId()),
+                movements.get(user.getUserId())));
+    }
+
+    private BlockedStage blockedStage(UserProgress user) {
+        if (user.profileCreatedAt() == null) {
+            return BlockedStage.PROFILE;
+        }
+        if (user.bonusGrantedAt() == null) {
+            return BlockedStage.BONUS_SURVEY;
+        }
+        if (user.firstConfirmedAt() == null) {
+            return BlockedStage.FIRST_RESPONSE;
+        }
+        if (user.firstSurveyAt() == null) {
+            return BlockedStage.FIRST_SURVEY;
+        }
+        return user.firstReachedAt() == null ? BlockedStage.FIRST_SURVEY_ACHIEVEMENT : null;
+    }
+
+    static Integer bonusRemainingDays(UserProgress user, Instant now) {
+        Instant grantedAt = user.bonusGrantedAt();
+        Instant expiresAt = user.bonusExpiresAt();
+        if (user.bonusBalanceMinutes() <= 0 || user.bonusReclaimedAt() != null || grantedAt == null
+                || expiresAt == null || now.isBefore(grantedAt) || !now.isBefore(expiresAt)) {
+            return null;
+        }
+        LocalDate today = now.atZone(KOREA_ZONE).toLocalDate();
+        LocalDate expiryDate = expiresAt.atZone(KOREA_ZONE).toLocalDate();
+        return Math.toIntExact(ChronoUnit.DAYS.between(today, expiryDate));
+    }
+
+    private UserProgress toProgress(UserProgressRow user, ResponseProgress response, UserSurveyProgress survey,
+            Instant lastMovementAt) {
+        Instant lastActivityAt = Stream.of(lastMovementAt, response == null ? null : response.getLastResponseActivityAt(),
+                        survey == null ? null : survey.getLastSurveyAt())
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+
+        return new UserProgress(user.getUserId(), user.getStatus(), user.getNickname(), user.getSignedUpAt(),
+                user.getProfileCreatedAt(), user.getBonusGrantedAt(), response == null ? null : response.getFirstConfirmedAt(),
+                survey == null ? null : survey.getFirstSurveyAt(), survey == null ? null : survey.getFirstReachedAt(),
+                lastActivityAt, user.getBalanceMinutes(), response == null ? 0 : response.getConfirmedCount(),
+                survey == null ? 0 : survey.getSurveyCount(), user.getBonusBalanceMinutes(), user.getBonusExpiresAt(),
+                user.getBonusReclaimedAt());
     }
 
     @Transactional(readOnly = true)

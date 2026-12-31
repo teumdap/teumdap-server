@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository;
+import com.formasiserver.domain.admin.repository.AdminUserProgressRepository;
 import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.helptime.repository.TimeAccountRepository;
 import com.formasiserver.domain.helptime.repository.TimeTransactionRepository;
@@ -92,7 +93,7 @@ class AdminSurveyRecruitmentTest {
                         mock(SurveyScreenshotStorage.class), mock(HelpTimeService.class), mock(SurveyService.class),
                         mock(TimeAccountRepository.class), mock(TimeTransactionRepository.class),
                         mock(NotificationService.class), mock(SurveyRepository.class),
-                        mock(AdminSurveyDurationMeasurementRepository.class)));
+                        mock(AdminSurveyDurationMeasurementRepository.class), mock(AdminUserProgressRepository.class)));
         context.withPropertyValues("LAUNCH_DATE=").run(application ->
                 assertThat(application.getBean(AdminService.class).getSurveyRecruitmentSummary().officialResult()).isNull());
         context.withPropertyValues("LAUNCH_DATE=2028-02-29").run(application ->

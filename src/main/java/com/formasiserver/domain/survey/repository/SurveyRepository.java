@@ -21,6 +21,14 @@ import org.springframework.data.repository.query.Param;
 
 public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQueryRepository {
 
+    String RECRUITMENT_TARGET = "ceiling(s.initialTargetCount * 0.9BD)";
+
+    // PostgreSQL requires parentheses around the filtered aggregate before subscripting it.
+    String RECRUITMENT_REACHED_AT = """
+            cast(sql('(?)[?]', array_agg(r.submittedAt) within group (order by r.submittedAt)
+                filter (where r.status = CONFIRMED and r.submittedAt is not null),
+                cast(""" + RECRUITMENT_TARGET + " as Integer)) as Instant)";
+
     @Query("""
             select s from Survey s
             where s.surveyType = SIGNUP_BENEFIT and s.status = OPEN and s.user.userId <> :userId
@@ -101,7 +109,6 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
             @Param("missedOnly") boolean missedOnly, @Param("withdrawnDisplayName") String withdrawnDisplayName,
             @Param("sevenDaysAgo") Instant sevenDaysAgo, @Param("periodNanos") long periodNanos, Pageable pageable);
 
-    // PostgreSQL requires parentheses around the filtered aggregate before subscripting it.
     @Query("""
             select s.id as surveyId,
                 count(r.id) filter (where r.status = CONFIRMED) as confirmedCount,
@@ -109,9 +116,8 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
                 count(r.id) filter (where r.status = EXPIRED or (r.status = IN_PROGRESS and r.expiresAt <= :now))
                     as expiredCount,
                 count(r.id) filter (where r.status = REJECTED) as rejectedCount,
-                cast(sql('(?)[?]', array_agg(r.submittedAt) within group (order by r.submittedAt)
-                    filter (where r.status = CONFIRMED and r.submittedAt is not null),
-                    cast(ceiling(s.initialTargetCount * 0.9BD) as Integer)) as Instant) as reachedAt,
+            """ + RECRUITMENT_REACHED_AT + """
+                as reachedAt,
                 count(r.perceivedDuration) filter (where r.status = CONFIRMED) as perceivedCount,
                 count(r.id) filter (where r.status = CONFIRMED
                     and r.perceivedDuration in (MUCH_LONGER, SLIGHTLY_LONGER)) as longCount,
@@ -122,6 +128,32 @@ public interface SurveyRepository extends JpaRepository<Survey, Long>, SurveyQue
             group by s.id
             """)
     List<RecruitmentStats> findRecruitmentStats(@Param("surveyIds") List<Long> surveyIds, @Param("now") Instant now);
+
+    @Query("""
+            select stats.userId as userId, min(stats.createdAt) as firstSurveyAt, max(stats.createdAt) as lastSurveyAt,
+                count(*) as surveyCount, min(stats.reachedAt) as firstReachedAt
+            from (
+                select s.user.userId as userId, s.createdAt as createdAt,
+                    case when s.initialTargetCount > 0 then
+            """ + RECRUITMENT_REACHED_AT + """
+                    end as reachedAt
+                from Survey s
+                left join SurveyResponse r on r.survey = s and r.status = CONFIRMED and r.submittedAt is not null
+                    and s.initialTargetCount > 0
+                where s.user.userId in :userIds and s.surveyType = GENERAL
+                group by s.id
+            ) stats
+            group by stats.userId
+            """)
+    List<UserSurveyProgress> findUserSurveyProgress(@Param("userIds") List<UUID> userIds);
+
+    interface UserSurveyProgress {
+        UUID getUserId();
+        Instant getFirstSurveyAt();
+        Instant getLastSurveyAt();
+        long getSurveyCount();
+        @Nullable Instant getFirstReachedAt();
+    }
 
     @Query("""
             select s.createdAt as createdAt, s.initialTargetCount as initialTargetCount,

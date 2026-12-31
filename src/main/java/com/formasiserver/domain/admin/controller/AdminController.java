@@ -18,6 +18,7 @@ import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyResponsesRespo
 import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse;
+import com.formasiserver.domain.admin.dto.response.AdminUserProgressListResponse;
 import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
@@ -119,6 +120,18 @@ public class AdminController implements AdminApi {
             @RequestParam(name = "all", defaultValue = "false") boolean all) {
         Pageable pageable = new AdminTablePageRequest(page, size, all).toPageable();
         return BaseResponse.success(adminService.findSurveyRecruitment(keyword, missedOnly, pageable));
+    }
+
+    @Override
+    @GetMapping("/user-progress")
+    public BaseResponse<AdminUserProgressListResponse> listUserProgress(
+            @RequestParam(name = "keyword", defaultValue = "") String keyword,
+            @RequestParam(name = "blockedOnly", defaultValue = "false") boolean blockedOnly,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
+            @RequestParam(name = "all", defaultValue = "false") boolean all) {
+        Pageable pageable = new AdminTablePageRequest(page, size, all).toPageable();
+        return BaseResponse.success(adminService.listUserProgress(keyword, blockedOnly, pageable));
     }
 
     @Override
