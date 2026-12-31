@@ -5,6 +5,9 @@ spring:
     password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
+    properties:
+      hibernate:
+        default_batch_fetch_size: 1000
     hibernate:
       ddl-auto: validate
   data:
