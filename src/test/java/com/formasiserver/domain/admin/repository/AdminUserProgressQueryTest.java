@@ -3,7 +3,9 @@ package com.formasiserver.domain.admin.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.inOrder;
 
+import com.formasiserver.domain.admin.dto.BlockedStage;
 import com.formasiserver.domain.admin.dto.UserProgress;
+import com.formasiserver.domain.admin.dto.response.AdminUserProgressListResponse.Item;
 import com.formasiserver.domain.admin.service.AdminService;
 import com.formasiserver.domain.helptime.service.HelpTimeService;
 import com.formasiserver.domain.notification.service.NotificationService;
@@ -153,6 +155,13 @@ class AdminUserProgressQueryTest {
         var legacyProgress = adminService.findUserProgress("GoalLegacy", true, Pageable.unpaged()).getContent().getFirst();
         assertThat(legacyProgress.firstReachedAt()).isNull();
         assertThat(legacyProgress.surveyCount()).isEqualTo(2);
+
+        var allRows = adminService.listUserProgress("Goal", false, Pageable.unpaged()).content();
+        assertThat(allRows).filteredOn(row -> row.userId().equals(owner)).singleElement()
+                .extracting(Item::blockedStage).isNull();
+        var blockedRows = adminService.listUserProgress("Goal", true, Pageable.unpaged()).content();
+        assertThat(blockedRows).extracting(Item::userId).containsExactly(legacyOwner);
+        assertThat(blockedRows.getFirst().blockedStage()).isEqualTo(BlockedStage.FIRST_SURVEY_ACHIEVEMENT);
     }
 
     @Test
@@ -180,6 +189,9 @@ class AdminUserProgressQueryTest {
         assertThat(progress.balanceMinutes()).isEqualTo(25);
         assertThat(progress.bonusBalanceMinutes()).isEqualTo(5);
         assertThat(progress.bonusExpiresAt()).isEqualTo(SIGNUP.plus(30, ChronoUnit.DAYS));
+        var row = adminService.listUserProgress("Activity", true, Pageable.unpaged()).content().getFirst();
+        assertThat(row.blockedStage()).isEqualTo(BlockedStage.FIRST_RESPONSE);
+        assertThat(row.balanceMinutes()).isEqualTo(25);
     }
 
     private UUID user(@Nullable String nickname, String role, String status, Instant createdAt) {

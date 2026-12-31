@@ -1,5 +1,6 @@
 package com.formasiserver.domain.admin.service;
 
+import com.formasiserver.domain.admin.dto.BlockedStage;
 import com.formasiserver.domain.admin.dto.UserProgress;
 import com.formasiserver.domain.admin.dto.request.AdminReportCancelRequest;
 import com.formasiserver.domain.admin.dto.request.AdminReportDecisionRequest;
@@ -22,6 +23,7 @@ import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListRes
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse.OfficialResult;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse.RecruitmentRate;
+import com.formasiserver.domain.admin.dto.response.AdminUserProgressListResponse;
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository;
 import com.formasiserver.domain.admin.repository.AdminSurveyDurationMeasurementRepository.Measurement;
 import com.formasiserver.domain.admin.repository.AdminUserProgressRepository;
@@ -154,6 +156,19 @@ public class AdminService {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminUserProgressListResponse listUserProgress(String keyword, boolean blockedOnly, Pageable pageable) {
+        Instant now = Instant.now();
+        Slice<UserProgress> rows = findUserProgress(keyword, blockedOnly, pageable);
+        List<AdminUserProgressListResponse.Item> content = rows.getContent().stream()
+                .map(user -> new AdminUserProgressListResponse.Item(user.userId(), user.status(), user.nickname(),
+                        user.signedUpAt(), user.profileCreatedAt(), user.bonusGrantedAt(), user.firstConfirmedAt(),
+                        user.firstSurveyAt(), user.firstReachedAt(), user.lastActivityAt(), user.balanceMinutes(),
+                        user.confirmedCount(), user.surveyCount(), blockedStage(user), bonusRemainingDays(user, now)))
+                .toList();
+        return new AdminUserProgressListResponse(content, rows.hasNext());
+    }
+
+    @Transactional(readOnly = true)
     public Slice<UserProgress> findUserProgress(String keyword, boolean blockedOnly, Pageable pageable) {
         Slice<UserProgressRow> users = userProgressRepository.findUsers(keyword.strip(), blockedOnly, pageable);
         if (users.isEmpty()) {
@@ -179,6 +194,34 @@ public class AdminService {
 
         return users.map(user -> toProgress(user, responses.get(user.getUserId()), surveys.get(user.getUserId()),
                 movements.get(user.getUserId())));
+    }
+
+    private BlockedStage blockedStage(UserProgress user) {
+        if (user.profileCreatedAt() == null) {
+            return BlockedStage.PROFILE;
+        }
+        if (user.bonusGrantedAt() == null) {
+            return BlockedStage.BONUS_SURVEY;
+        }
+        if (user.firstConfirmedAt() == null) {
+            return BlockedStage.FIRST_RESPONSE;
+        }
+        if (user.firstSurveyAt() == null) {
+            return BlockedStage.FIRST_SURVEY;
+        }
+        return user.firstReachedAt() == null ? BlockedStage.FIRST_SURVEY_ACHIEVEMENT : null;
+    }
+
+    static Integer bonusRemainingDays(UserProgress user, Instant now) {
+        Instant grantedAt = user.bonusGrantedAt();
+        Instant expiresAt = user.bonusExpiresAt();
+        if (user.bonusBalanceMinutes() <= 0 || user.bonusReclaimedAt() != null || grantedAt == null
+                || expiresAt == null || now.isBefore(grantedAt) || !now.isBefore(expiresAt)) {
+            return null;
+        }
+        LocalDate today = now.atZone(KOREA_ZONE).toLocalDate();
+        LocalDate expiryDate = expiresAt.atZone(KOREA_ZONE).toLocalDate();
+        return Math.toIntExact(ChronoUnit.DAYS.between(today, expiryDate));
     }
 
     private UserProgress toProgress(UserProgressRow user, ResponseProgress response, UserSurveyProgress survey,

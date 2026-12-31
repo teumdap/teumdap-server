@@ -19,6 +19,7 @@ import com.formasiserver.domain.admin.dto.response.AdminSeedSurveyResponsesRespo
 import com.formasiserver.domain.admin.dto.response.AdminSurveyDurationListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentListResponse;
 import com.formasiserver.domain.admin.dto.response.AdminSurveyRecruitmentSummaryResponse;
+import com.formasiserver.domain.admin.dto.response.AdminUserProgressListResponse;
 import com.formasiserver.domain.auth.security.AuthenticatedUser;
 import com.formasiserver.domain.survey.dto.response.SurveyCloseResponse;
 import com.formasiserver.domain.survey.dto.response.SurveyScreenshotAccessResponse;
@@ -112,6 +113,21 @@ public interface AdminApi {
     BaseResponse<AdminSurveyRecruitmentListResponse> listSurveyRecruitment(
             @Parameter(description = "등록자 표시 닉네임 또는 설문 제목에 포함된 검색어") String keyword,
             @Parameter(description = "7일 안에 최초 목표의 90%에 도달하지 못한 설문만 조회합니다.") boolean missedOnly,
+            @Parameter(description = "0부터 시작하는 페이지 번호. 기본값은 0입니다.") int page,
+            @Parameter(description = "페이지당 행 수. 1~100이며 기본값은 20입니다.") int size,
+            @Parameter(description = "전체 복사용 플래그. true이면 page와 size를 무시합니다.") boolean all);
+
+    @Operation(summary = "어드민 사용자별 진행 현황 조회", description = """
+            사용자별 단계 일시와 활동량을 가입 최신순으로 조회합니다.
+            `all=true`이면 검색과 필터를 적용한 전체 행을 반환합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "사용자별 진행 현황 조회 성공", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "필터 또는 페이징 값이 올바르지 않습니다.")
+    @ApiResponse(responseCode = "401", description = "유효한 Access 토큰이 필요합니다.")
+    @ApiResponse(responseCode = "403", description = "어드민 접근 권한이 없습니다.")
+    BaseResponse<AdminUserProgressListResponse> listUserProgress(
+            @Parameter(description = "닉네임에 포함된 검색어") String keyword,
+            @Parameter(description = "아직 완료하지 않은 단계가 있는 사용자만 조회합니다.") boolean blockedOnly,
             @Parameter(description = "0부터 시작하는 페이지 번호. 기본값은 0입니다.") int page,
             @Parameter(description = "페이지당 행 수. 1~100이며 기본값은 20입니다.") int size,
             @Parameter(description = "전체 복사용 플래그. true이면 page와 size를 무시합니다.") boolean all);
